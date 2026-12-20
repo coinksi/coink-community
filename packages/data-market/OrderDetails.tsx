@@ -6,7 +6,7 @@ import type {DataOffer} from '../../shared/providers17';
 import type {Coverage} from './coverage';
 import './orders.css';
 
-export type Order={created:number; id:string; amount:string; state:string; tx?:string; route?:string; params?:string; recoverable?:number; saved?:number; cachedUntil?:number; recipient?:string; reference?:string; resolved?:number};
+export type Order={created:number; id:string; amount:string; state:string; tx?:string; route?:string; params?:string; recoverable?:number; saved?:number; cachedUntil?:number; recipient?:string; waitingSince?:number; reference?:string; resolved?:number};
 export function Sample({value:c}:{value?:Coverage}){
   const t=useText();
   if(!c)return null;
@@ -37,6 +37,7 @@ export function OrderDetails({order:o,route,label,render,refresh,focus}:{order:O
     try{
       const r=closing?await send('/data-market/resolve',{id:o.id,outcome:action,reference}):await send('/data-market/recover',{id:o.id,redeliver,...(pending&&tx.trim()?{tx:tx.trim()}:{})});
       if(r.json){setResult(r.json);setCoverage(r.coverage);if(redeliver)setNote(r.delivered?t('已交付原应用','Delivered to original app'):t('未交付应用，请检查许可、授权或数据范围。','App delivery unavailable. Check permissions and data.'))}
+      else if(r.processing)setNote(t('供应商仍在处理中，请稍后补取，无需再次付款。','Still processing. Retrieve later without a new payment.'));
       else if(r.manual)setNote(t('请凭订单号和交易记录联系原供应商补发，不要再次付款。','Contact the provider with the order and transaction IDs. Do not pay again.'));
       else if(r.state==='pending')setNote(t('尚未确认。等待 Base 最终确认，或填写钱包中的交易哈希再核对。','Awaiting Base finality. Check later or supply your transaction hash.'));
       else if(r.state==='expired')setNote(t('原授权已过期且未使用，可以重新报价。','Expired and unused. You can request another quote.'));
@@ -51,6 +52,7 @@ export function OrderDetails({order:o,route,label,render,refresh,focus}:{order:O
     {!o.route&&<p>{t('旧版订单没有保存查询参数和授权期限。有交易记录时可凭交易哈希核对。','Legacy order without parameters or expiry. Check with a transaction hash.')}</p>}
     {o.params&&<p>{t('查询参数','Parameters')} · {o.params}</p>}
     {o.tx&&<p><a href={'https://basescan.org/tx/'+o.tx} target="_blank" rel="noreferrer">{t('查看 Base 交易','Base transaction')} · {o.tx}</a></p>}
+    {o.state==='paid_no_data'&&o.waitingSince&&<p>{t('供应商上次反馈：处理中。请稍后核对原单。','Last provider status: processing. Check this order later.')}</p>}
     {o.resolved&&<p>{new Date(o.resolved).toLocaleString()} · {o.reference}</p>}
     {pending&&<label>{t('交易哈希（如有）','Transaction hash (if available)')} <input autoComplete="off" value={tx} onChange={e=>setTx(e.target.value)} placeholder="0x…"/></label>}
     {o.state==='confirmed'&&<StorageNote {...o}/>}

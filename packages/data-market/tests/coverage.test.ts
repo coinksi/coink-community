@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { projectMarketData } from '../coverage.ts';
-import { prepareRecovery, acknowledgeDelivery, blocked } from '../recovery.ts';
+import { prepareRecovery, acknowledgeDelivery, blocked, processing, usable } from '../recovery.ts';
 import { history,historyQuery } from '../history.ts';
 
 test('a limited sample is described without forwarding unrecognized fields',()=>{
@@ -33,4 +33,11 @@ test('only the owner may acknowledge settled manual delivery; a pending order st
     assert.equal(acknowledgeDelivery(db,'user','1','received','case1'),false);
     assert.equal(blocked(db,'user','1',Date.now()),undefined);
   }finally{db.close()}
+});
+
+test('queued delivery is distinct from a successful empty series',()=>{
+  assert.equal(processing({status:'processing'}),true);
+  assert.equal(usable({status:'queued',data:[]}),false);
+  assert.equal(usable({success:true,data:[]}),true);
+  assert.equal(usable({success:false,data:[]}),false);
 });

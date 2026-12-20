@@ -233,6 +233,7 @@ function Result({ value, save, entry }: { value: unknown; save: boolean; entry?:
     hi = Math.max(...series);
   return (
     <div className="dm-result">
+      {Array.isArray(v)&&!v.length&&<p role="status">{t('查询完成，供应商返回 0 条记录。','Query complete. Provider returned zero records.')}</p>}
       <div className="dm-inline">
         {[t('表格', 'Table'), t('高级 · JSON', 'Advanced · JSON'), t('曲线', 'Chart')].map((name, i) => (
           <button
