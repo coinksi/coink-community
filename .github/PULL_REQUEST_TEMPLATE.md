@@ -1,5 +1,5 @@
 ## Change / 变更
-Closes #
+<!-- Optional / 可选：Closes #123 (resolved) or Refs #123 (related) -->
 
 Module, affected editions, before → after:
 
