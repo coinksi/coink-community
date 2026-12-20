@@ -46,7 +46,7 @@ export function SavedPurchases({catalog,render}:{catalog:DataOffer[];render:(v:u
       <summary>{entry.title??t('旧版保存结果','Legacy result')} · {t('到期 ','Expires ')}{new Date(entry.expires).toLocaleString()}</summary>
       {entry.params&&<small>{JSON.stringify(entry.params)}</small>}
       <button onClick={()=>{if(confirm(t('删除这份本机副本？','Remove this local copy?')))try{removeScopedItem(key);change(v=>v+1)}catch{warn(true)}}}>{t('删除本机副本','Remove copy')}</button>
-      {(!entry.route||catalog.some(v=>v.id===entry.route&&v.save))?render(entry.value):t('请检查目录与保存许可','Check current catalog permissions')}
+      {(!entry.route||catalog.some(v=>v.id===entry.route&&v.save&&v.status!=='paused'))?render(entry.value):t('请检查目录与保存许可','Check current catalog permissions')}
     </details>)}
   </section>;
 }
