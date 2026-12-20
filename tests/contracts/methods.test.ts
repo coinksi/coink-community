@@ -60,3 +60,35 @@ test('Ichimoku cloud is displaced; Donchian channels exclude the observation bar
   m.candles=m.candles.slice(-77);
   assert.equal(researchMethod(m,'一目均衡表').status,'unavailable');
 });
+test('comparison validates the full aligned sample and distinguishes partial evidence from sector ranking',()=>{
+  const m=fixture(),method='相对强弱与板块轮动';
+  const sample=(symbol:string,slope:number)=>({source:'fixture',symbol,quote:'USDT',interval:m.interval,
+    closes:m.candles.slice(-21).map((b,i):[number,number]=>[b.time,100+i*slope])});
+  const benchmark=sample('ETHUSDT',1),peer=sample('SOLUSDT',-1);
+  assert.equal(researchMethod(m,method,{benchmark}).status,'partial');
+  assert.equal(researchMethod(m,method,{benchmark,peers:[peer]}).values.rank,1);
+  peer.closes[15][0]++;
+  assert.equal(researchMethod(m,method,{benchmark,peers:[peer]}).status,'unavailable');
+  assert.equal(researchMethod(m,method,{benchmark:sample('BTC/USDT',1)}).status,'unavailable');
+});
+test('option skew uses signed matched delta and refuses duplicated or expired points',()=>{
+  const m=fixture(),method='期权波动率与偏度',t=m.updatedAt*1000;
+  const options={source:'fixture',base:'BTC',observedAtMs:t,expiryMs:t+86400000,points:[
+    {type:'call' as const,strike:125,delta:.26,iv:.55},{type:'put' as const,strike:99,delta:-.24,iv:.62}]};
+  assert.ok(Math.abs(Number(researchMethod(m,method,{options}).values.riskReversalPp)+7)<1e-8);
+  assert.equal(researchMethod(m,method,{options:{...options,expiryMs:t}}).status,'unavailable');
+  assert.equal(researchMethod(m,method,{options:{...options,observedAtMs:t+1}}).status,'unavailable');
+  options.points.push(options.points[0]);
+  assert.equal(researchMethod(m,method,{options}).status,'unavailable');
+});
+test('on-chain flow and cost require matching units and equally spaced observations',()=>{
+  const m=fixture(),method='链上成本与资金行为';
+  const chain={source:'fixture',asset:'BTC',quote:'USDT',rows:[0,1,2].map(i=>({timeMs:(m.updatedAt-3600*(2-i))*1000,
+    realizedPrice:100+i,inflow:20*i,outflow:10}))};
+  const study=researchMethod(m,method,{chain});
+  assert.equal(study.values.netFlow,30);
+  assert.equal(study.values.cumulativeNetFlow,30);
+  assert.equal(researchMethod(m,method,{chain:{...chain,quote:'USD'}}).status,'unavailable');
+  chain.rows[1].timeMs++;
+  assert.equal(researchMethod(m,method,{chain}).status,'unavailable');
+});

@@ -22,6 +22,7 @@ import { priceActionStructures } from './price-action.ts';
 import { observeMarket } from '../shared/market-observation.ts';
 import { isProfessionalMethod } from '../shared/research-methods.ts';
 import { researchMethod } from '../shared/method-calculation.ts';
+import { chartBenchmark } from '../shared/research-sources.ts';
 export { METHODS, normalizeMethod } from '../shared/analysis-method.ts';
 export { findPivots, intervalSeconds } from './market-geometry.ts';
 
@@ -35,7 +36,8 @@ export function analyzeMarket(market: MarketData, method: string, settings: Pick
   const marketType = market.market?.type === 'perpetual' ? '永续合约' : market.market?.type === 'spot' ? '现货' : '市场';
   const marketInput = market.isDemo ? '使用演示行情' : market.provenance?.verification === 'user-provided' ? `使用用户提供、未经服务端核验的${marketType}快照` : `使用公开${marketType}行情`;
   const i = computeIndicators(closed);
-  const methodStudy = isProfessionalMethod(method) ? researchMethod(market, method, inputs) : undefined;
+  const methodStudy = isProfessionalMethod(method) ? researchMethod(market, method,
+    method==='相对强弱与板块轮动' && !inputs?.benchmark ? {...inputs,benchmark:chartBenchmark(referenceMarket)} : inputs) : undefined;
   if (methodStudy) {
     const {series:_series,...indicators}=i;
     const { evidence, limitations, levels }=methodStudy;

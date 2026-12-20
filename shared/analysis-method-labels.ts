@@ -1,4 +1,3 @@
-import type { useText } from '../language';
 
 const englishMethodNames: Readonly<Record<string, string>> = {
   '缠论': 'Chan Theory',
@@ -20,6 +19,9 @@ const englishMethodNames: Readonly<Record<string, string>> = {
   '波动率与市场状态': 'Volatility Regime',
   '一目均衡表': 'Ichimoku Cloud',
   '海龟与唐奇安': 'Turtle & Donchian Channels',
+  '相对强弱与板块轮动': 'Relative Strength & Sector Rotation',
+  '期权波动率与偏度': 'Options Volatility & Skew',
+  '链上成本与资金行为': 'On-chain Cost & Flows',
 };
 
 export function analysisMethodLabel(method: string, text: (zh:string,en:string)=>string): string {
