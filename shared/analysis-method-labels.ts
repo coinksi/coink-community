@@ -1,4 +1,3 @@
-
 const englishMethodNames: Readonly<Record<string, string>> = {
   '缠论': 'Chan Theory',
   '订单流': 'Order Flow',
