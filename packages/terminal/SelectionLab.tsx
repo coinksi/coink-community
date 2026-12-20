@@ -9,6 +9,7 @@ import { directGet, feedTarget, readBars } from '../../src/feeds/mapper';
 import type { TerminalFrame } from '../../shared/terminal-feed';
 import { anchor, comparePair, eventStats, iso, newsReview, observe, pct, type LabEvent, type Note, type Range } from './selection-lab';
 import './selection.css';
+import {IntervalLab} from './IntervalLab';
 
 const storeKey='coink:selection-notes:v1';
 const notesSchema=z.array(z.object({
@@ -109,6 +110,7 @@ export function SelectionLab({frame,busy,onPick,onDraft,onLocate}:Props){
         <button type="button" disabled={!same||busy||!!data.missing} onClick={()=>{modal.current?.close();onDraft({...selection,from:data.start,to:data.end},draft)}}>{t('填入 AI 草稿','Prepare AI draft')}</button></div>
       </>:<p>{t('没有可用的已收盘 K 线。请确认已加载对应市场、时间和周期。','No closed bars available. Check the loaded market, time and interval.')}</p>}
       {message&&<p role="status">{message}</p>}
+      <IntervalLab snapshot={snapshot} selection={selection} current={frame?.id} interval={frame?.interval} locate={r=>{modal.current?.close();onLocate(r)}}/>
       <h4>{t('假设追踪 · 本浏览器','Hypotheses · this browser')} ({notes.length})</h4>
       {notes.map(note=><details key={note.id}><summary>{names[note.outcome]} · {note.thesis}</summary>
         <small>{note.scope.market} · {note.scope.interval} · {iso(note.evidence.start)} – {iso(note.evidence.end)} UTC · {pct(note.evidence.move)}</small>
