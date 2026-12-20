@@ -15,3 +15,4 @@ const run = (args, env = process.env) => {
 run([resolve(root, 'node_modules/typescript/bin/tsc'), '--noEmit']);
 run([resolve(root, 'node_modules/vite/bin/vite.js'), 'build'], { ...process.env, VITE_COINK_BUILD_EDITION: edition });
 run([resolve(root, 'scripts/build-liquidity.mjs'), edition]);
+run([resolve(root, 'scripts/asset-report.mjs')]);

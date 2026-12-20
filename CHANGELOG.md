@@ -1,5 +1,9 @@
 # CoinK Community
 
+## 1.9.2 · Unreleased
+
+Use canonical terminal and market modules. Add startup checks, Windows bootstrap, container instructions and asset reporting. Includes the 1.9.1 order recovery, migration, evidence, alert and news changes.
+
 ## 1.9.0 · 2026-12-21
 
 Establish independent workspaces, local adapters, shared contracts and GitHub Flow checks.
