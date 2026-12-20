@@ -588,8 +588,11 @@ export function dataMarket(
       if(!filters.success)return void res.status(400).json({error:'请检查日期或订单编号 / Invalid date or order ID'});
       const who=ownerId(owner());
       const page=db(d=>history(d,who,filters.data));
+      const ids=page.orders.filter(o=>o.state==='confirmed'||o.state==='paid_no_data').map(o=>String(o.id));
+      const recipients:Map<string,string>|undefined=ids.length?app.locals.marketRecipients?.(req,res,ids):undefined;
+      if(res.headersSent)return;
       res.json({...page,allowed:buyer(req),admin:admin(req),orders:page.orders.map(order=>({
-        ...order,recipient:app.locals.marketRecipient?.(order.id),cachedUntil:recent.get(String(order.id))?.until??null
+        ...order,recipient:recipients?.get(String(order.id)),cachedUntil:recent.get(String(order.id))?.until??null
       }))});
     });
     app.post('/api/data-market/resolve', (req,res)=>{
