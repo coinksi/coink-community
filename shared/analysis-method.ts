@@ -25,6 +25,8 @@ const aliases: [AnalysisMethod, RegExp][] = [
   ['合约持仓与杠杆结构', /合约持仓与杠杆结构|\bopen interest and leverage\b/gi],
   ['现货与永续基差', /现货与永续基差|\bspot.perpetual basis\b/gi],
   ['波动率与市场状态', /波动率与市场状态|\bvolatility regime\b/gi],
+  ['一目均衡表', /一目均衡表?|\bichimoku(?: cloud)?\b/gi],
+  ['海龟与唐奇安', /海龟(?:与唐奇安|交易法则)?|唐奇安(?:通道)?|\b(?:turtle trading|donchian(?: channels?)?)\b/gi],
 ];
 
 /** Used only to recognize a saved drawing's noun phrase. The original message

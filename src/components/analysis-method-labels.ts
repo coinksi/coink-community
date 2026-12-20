@@ -18,6 +18,8 @@ const englishMethodNames: Readonly<Record<string, string>> = {
   '合约持仓与杠杆结构': 'Open Interest and Leverage',
   '现货与永续基差': 'Spot–Perpetual Basis',
   '波动率与市场状态': 'Volatility Regime',
+  '一目均衡表': 'Ichimoku Cloud',
+  '海龟与唐奇安': 'Turtle & Donchian Channels',
 };
 
 export function analysisMethodLabel(method: string, text: ReturnType<typeof useText>): string {

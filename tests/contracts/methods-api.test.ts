@@ -26,7 +26,7 @@ test('public methods use one market cutoff, genuine order-flow units and synchro
   const run=async(method:string)=>researchResponseSchemas.evidence.parse(await service.run('evidence',{method,limit:120})).data.analysis;
   const catalog=researchCatalog('community');
   const spec=JSON.stringify(researchOpenApi('community'));
-  for(const method of PROFESSIONAL_METHODS.slice(0,7)) {
+  for(const method of PROFESSIONAL_METHODS.slice(0,9)) {
     assert.ok(catalog.methods.includes(method));assert.ok(spec.includes(method));
     const result=await run(method),study=result.methodStudy!;
     assert.equal(study.status,'available',`${method}: ${study.limitations}`);

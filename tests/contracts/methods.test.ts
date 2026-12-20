@@ -47,3 +47,16 @@ test('AVWAP uses exact anchor, HLC3 and actual volume; zero weighting remains un
   assert.equal(researchMethod(m,'锚定VWAP',{anchorTime:last.time}).status,'unavailable');
   assert.equal(researchMethod(fixture(),'波动率与市场状态').values.currentPct,0);
 });
+test('Ichimoku cloud is displaced; Donchian channels exclude the observation bar',()=>{
+  const m=fixture();
+  const cloud=researchMethod(m,'一目均衡表');
+  assert.equal(cloud.values.spanB,100.5);
+  assert.equal(cloud.values.tenkan,115.5);
+  const last=m.candles.at(-1)!;
+  last.close=last.high=180;
+  const channel=researchMethod(m,'海龟与唐奇安');
+  assert.equal(channel.values.high55,117);
+  assert.equal(channel.values.state55,'上破');
+  m.candles=m.candles.slice(-77);
+  assert.equal(researchMethod(m,'一目均衡表').status,'unavailable');
+});

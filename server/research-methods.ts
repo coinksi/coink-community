@@ -49,6 +49,34 @@ export function researchMethod(market: MarketData, method: string, options: Exte
     result.values={priorPct:prior,currentPct:current,ratio,state};
     result.evidence=[`每周期对数收益样本标准差：前 20 期 ${fmt(prior)}%，后 20 期 ${fmt(current)}%，${state}。`];
     result.limitations=['未年化，前后窗口标准差比值 ≥ 1.25 为扩张、≤ 0.8 为收缩；波动大小不代表涨跌方向。'];
+  } else if(method==='一目均衡表') {
+    if (bars.length<78) return fail('当前云层需要 52 期计算窗口及 26 期位移，共 78 根连续已收盘 K 线。');
+    const midpoint=(n:number,shift=0)=>{
+      const segment=bars.slice(bars.length-shift-n,bars.length-shift);
+      return (Math.max(...segment.map(b=>b.high))+Math.min(...segment.map(b=>b.low)))/2;
+    };
+    const tenkan=midpoint(9),kijun=midpoint(26),spanA=(midpoint(9,26)+midpoint(26,26))/2,spanB=midpoint(52,26);
+    const displaced=bars.at(-27)!;
+    const location=last.close>Math.max(spanA,spanB)?'云上':last.close<Math.min(spanA,spanB)?'云下':'云内或触边';
+    result.window.from=bars.at(-78)!.time;
+    result.values={tenkan,kijun,spanA,spanB,location,cloudInputAt:displaced.time,chikou:last.close,chikouAt:displaced.time,priorClose:displaced.close};
+    result.levels=Object.entries({Tenkan:tenkan,Kijun:kijun,'Span A':spanA,'Span B':spanB}).map(([label,price])=>({label,price,time:last.time}));
+    result.evidence=[`转换线 ${fmt(tenkan)}，基准线 ${fmt(kijun)}。当前云 A/B ${fmt(spanA)} / ${fmt(spanB)}，收盘 ${fmt(last.close)} 在${location}。`,
+      `云层来自 ${new Date(displaced.time*1000).toISOString()} 开盘的 K 线及以前。迟行线是末根收盘向前标在该时刻，彼时收盘 ${fmt(displaced.close)}。`];
+    result.limitations=['9/26/52 期高低中点，位移 26 期。迟行值只在本期收盘后可知；不回填历史信号或预测未来价格。'];
+  } else if(method==='海龟与唐奇安') {
+    if (bars.length<56) return fail('55 期通道加独立观察 K 线至少需要 56 根连续已收盘数据。');
+    result.window.from=bars.at(-56)!.time;
+    result.values.close=last.close;
+    for(const n of [10,20,55]) {
+      const sample=bars.slice(-n-1,-1);
+      const high=Math.max(...sample.map(b=>b.high)),low=Math.min(...sample.map(b=>b.low));
+      const state=last.close>high?'上破':last.close<low?'下破':'未收盘突破';
+      Object.assign(result.values,{['high'+n]:high,['low'+n]:low,['state'+n]:state});
+      result.levels.push({label:`DC${n} H`,price:high,time:last.time},{label:`DC${n} L`,price:low,time:last.time});
+      result.evidence.push(`${n} 期通道 ${fmt(low)}–${fmt(high)}，末根收盘 ${fmt(last.close)}：${state}。`);
+    }
+    result.limitations=['排除观察当根。20/55 期是两组突破参考，10/20 期反向突破是各自的退出参考。只按收盘严格越界，不模拟盘中成交、仓位或完整海龟系统。'];
   } else if(method==='合约持仓与杠杆结构'||method==='现货与永续基差') {
     const derivatives=options.derivatives, id=market.symbol.replace('/','');
     const identity=market.market;
