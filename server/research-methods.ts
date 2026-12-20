@@ -3,6 +3,7 @@ import type { ExternalMethodInput, MethodStudy } from '../shared/research-method
 import type { Derivatives } from '../shared/derivatives.ts';
 import { continuousClosedCandles } from '../shared/market-observation.ts';
 import { profileStudy } from './profile-methods.ts';
+import { externalStudy } from './research-sources.ts';
 
 const fmt = (n:number)=>Number(n.toPrecision(8));
 const volatility = (values:number[])=>{
@@ -105,7 +106,7 @@ export function researchMethod(market: MarketData, method: string, options: Exte
       result.limitations=['单点持仓量不代表增仓，也不能识别多空开平、实际杠杆倍数或强平因果。'];
       if(!ok) return {...result,status:'partial'};
     }
-  } else return fail('此方法未接入。');
+  } else return externalStudy(market,bars,result,options);
   result.status='available';
   return result;
 }

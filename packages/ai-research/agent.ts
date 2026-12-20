@@ -13,6 +13,7 @@ import {selection} from '../../shared/study-inspection.ts';
 import {METHODS} from '../../shared/analysis-method.ts';
 import {PROFESSIONAL_METHODS} from '../../shared/research-methods.ts';
 import {researchMethod} from '../../server/research-methods.ts';
+import {chartBenchmark} from '../../server/research-sources.ts';
 import {ChartRun,appendsStructures,marketFromChart,referenceFromChart} from '../../server/chart-assistant.ts';
 import {analyzeMarket} from '../../server/engine.ts';
 import {makeStudy,chartKey} from '../../server/study-facts.ts';
@@ -208,7 +209,8 @@ export async function investigate(p:Params){
      const {snapshot,snapshotIssue}=await frozen(c.signal);
      if(!snapshot || snapshot.interval!==session.interval)return unavailable(snapshotIssue??'No synchronized chart');
      const market=marketFromChart(snapshot,session.symbol,session.interval,Math.floor(cutoff/1000));
-     const result=researchMethod(market,q.method,{anchorTime:q.anchorTime});
+     const benchmark=q.method==='相对强弱与板块轮动'?chartBenchmark(referenceFromChart(snapshot)):undefined;
+     const result=researchMethod(market,q.method,{anchorTime:q.anchorTime,benchmark});
      if(result.status==='unavailable')return unavailable(result.limitations.join('；'));
      return {market:a.market,tf:a.tf,coverage:result.status,timeUnit:'seconds',...result};
    });

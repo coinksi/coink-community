@@ -60,3 +60,14 @@ test('Ichimoku cloud is displaced; Donchian channels exclude the observation bar
   m.candles=m.candles.slice(-77);
   assert.equal(researchMethod(m,'一目均衡表').status,'unavailable');
 });
+test('comparison validates the full aligned sample and distinguishes partial evidence from sector ranking',()=>{
+  const m=fixture(),method='相对强弱与板块轮动';
+  const sample=(symbol:string,slope:number)=>({source:'fixture',symbol,quote:'USDT',interval:m.interval,
+    closes:m.candles.slice(-21).map((b,i):[number,number]=>[b.time,100+i*slope])});
+  const benchmark=sample('ETHUSDT',1),peer=sample('SOLUSDT',-1);
+  assert.equal(researchMethod(m,method,{benchmark}).status,'partial');
+  assert.equal(researchMethod(m,method,{benchmark,peers:[peer]}).values.rank,1);
+  peer.closes[15][0]++;
+  assert.equal(researchMethod(m,method,{benchmark,peers:[peer]}).status,'unavailable');
+  assert.equal(researchMethod(m,method,{benchmark:sample('BTC/USDT',1)}).status,'unavailable');
+});

@@ -20,6 +20,7 @@ const englishMethodNames: Readonly<Record<string, string>> = {
   '波动率与市场状态': 'Volatility Regime',
   '一目均衡表': 'Ichimoku Cloud',
   '海龟与唐奇安': 'Turtle & Donchian Channels',
+  '相对强弱与板块轮动': 'Relative Strength & Sector Rotation',
 };
 
 export function analysisMethodLabel(method: string, text: ReturnType<typeof useText>): string {

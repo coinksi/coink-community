@@ -1,0 +1,54 @@
+import type { MarketData, Candle } from '../shared/types.ts';
+import { methodInputSchema, type ExternalMethodInput, type MethodStudy } from '../shared/research-methods.ts';
+import { splitMarketSymbol } from '../shared/market-symbol.ts';
+import { continuousClosedCandles } from '../shared/market-observation.ts';
+
+const fmt=(v:number)=>Number(v.toPrecision(7));
+const key=(symbol:string)=>symbol.replace('/','').toUpperCase();
+export function chartBenchmark(reference?:MarketData):ExternalMethodInput['benchmark'] {
+  if (!reference || reference.isDemo || !reference.market) return;
+  return {symbol:reference.symbol,quote:reference.market.quote,interval:reference.interval,source:reference.source,
+    closes:continuousClosedCandles(reference).slice(-21).map(b=>[b.time,b.close])};
+}
+
+// Input is external evidence, never model-supplied market data or a live server feed.
+export function externalStudy(market:MarketData,bars:Candle[],result:MethodStudy,input:ExternalMethodInput):MethodStudy {
+  const fail=(reason:string)=>{result.limitations.unshift(reason);return result;};
+  const identity=market.market??splitMarketSymbol(market.symbol);
+  if(!identity || key(identity.base+identity.quote)!==key(market.symbol))return fail('标的及报价币身份不明。');
+  const parsed=methodInputSchema.safeParse(input);
+  if(!parsed.success)return fail('样本无效：请按目录要求核对时间、数量、单位及来源。');
+  const data=parsed.data;
+  result.limitations.push('补充样本由调用方或图表提供，来源标签未经服务端核验。');
+  if(result.method==='相对强弱与板块轮动') {
+    const benchmark=data.benchmark,peers=data.peers??[];
+    if (!benchmark || bars.length<21) return fail('需要主标的及基准各 21 根已收盘价。');
+    const sample=bars.slice(-21),last=sample[20];
+    const seen=new Set([key(market.symbol)]);
+    const aligned=[];
+    const returns=(p:number[])=>({before:(p[10]/p[0]-1)*100,after:(p[20]/p[10]-1)*100});
+    for(const row of [benchmark,...peers]) {
+      const id=key(row.symbol),prices=row.closes.slice(-21);
+      if (seen.has(id) || row.quote.toUpperCase()!==identity.quote || row.interval!==market.interval ||
+        (row.symbol.includes('/') && row.symbol.split('/')[1].toUpperCase()!==identity.quote) ||
+        row.closes.some(([t],i)=>i>0&&row.closes[i-1][0]>=t) || prices.some(([t],i)=>t!==sample[i].time))
+        return fail(`${row.symbol} 重复或时间、报价币、周期不一致，无法可靠排名。`);
+      seen.add(id);
+      aligned.push({symbol:row.symbol,source:row.source,...returns(prices.map(p=>p[1]))});
+    }
+    const [base,...others]=aligned;
+    const own={symbol:market.symbol,source:market.source,...returns(sample.map(b=>b.close))};
+    const group=[own,...others].sort((a,b)=>b.after-a.after);
+    const rank=(row:typeof own,field:'before'|'after')=>1+group.filter(other=>other[field]>row[field]).length;
+    result.window.from=sample[0].time;result.window.to=last.time;
+    result.values={benchmark:base.symbol,source:base.source,returnPct:own.after,benchmarkPct:base.after,
+      excessPp:own.after-base.after,priorExcessPp:own.before-base.before,peers:others.length,
+      priorRank:others.length?rank(own,'before'):null,rank:others.length?rank(own,'after'):null};
+    result.evidence.push(`基准 ${base.symbol}（${base.source}），前后两个 10 期收益 ${fmt(base.before)}% → ${fmt(base.after)}%。`);
+    for(const row of group) result.evidence.push(`${row.symbol}（${row.source}），收益 ${fmt(row.before)}% → ${fmt(row.after)}%，超额 ${fmt(row.before-base.before)} → ${fmt(row.after-base.after)} 个百分点。${others.length?`排名 ${rank(row,'before')} → ${rank(row,'after')}。`:''}`);
+    result.limitations.push(others.length?'仅比较所给样本，基准不入排名，同收益并列。相对收益变化不等同于实际资金流动。':'没有板块样本，只能报告相对基准收益，不能判断板块轮动。');
+    result.status=others.length?'available':'partial';
+    return result;
+  }
+  return fail('此方法未接入。');
+}
