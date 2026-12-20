@@ -1,0 +1,27 @@
+.app .modal > .market-events {
+  display:grid;grid-template-columns:minmax(0,1fr);gap:10px;align-content:start;
+  padding:14px 18px;max-height:calc(88dvh - 64px);overflow:auto;overscroll-behavior:contain;
+  font-size:13px;line-height:1.55;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;color:var(--text-body)
+}
+.market-events :is(nav,.event-filters) {display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}
+.market-events :is(button,select,input,textarea) {font:inherit;min-width:0;max-width:100%;box-sizing:border-box;min-height:32px;padding:5px 8px;border-radius:5px;color:inherit;border:1px solid var(--border);background:var(--surface-soft)}
+.market-events button {display:inline-flex;align-items:center;gap:5px;cursor:pointer;background:transparent;border-color:transparent}
+.market-events button:is(:hover,[aria-pressed=true]) {background:var(--ui-select);color:var(--desk-accent,var(--green))}
+.market-events button:disabled {opacity:.5;cursor:not-allowed}
+.market-events textarea {display:block;width:100%;margin:10px 0;resize:vertical;font-family:monospace}
+.market-events input[type=search] {flex:1 1 150px}
+.market-events small {font-size:12px;color:var(--text-muted)}
+.market-events a {color:var(--desk-accent,var(--green))}
+.market-events article {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;padding:12px 0 4px;border-top:1px solid var(--border)}
+.market-events article > div:last-child {text-align:right}
+.market-events article :is(small,b,strong) {display:block}
+.market-events article :is(strong,b) {font-weight:550;font-size:15px;margin:4px 0;color:var(--text-heading)}
+.market-events [data-flow='1'] {color:var(--green)}
+.market-events [data-flow='-1'],.market-events [role=alert] {color:var(--red)}
+.market-events summary {cursor:pointer;padding-block:6px}
+.market-events .event-import {border-block:1px solid var(--border);padding-block:4px}
+@media(max-width:640px){
+  .market-events article {grid-template-columns:minmax(0,1fr);gap:6px}
+  .market-events article > div:last-child {text-align:left}
+  .market-events :is(button,input,select,summary) {min-height:44px}
+}
