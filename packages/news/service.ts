@@ -110,7 +110,7 @@ export class WireService {
   async list(feed:WireFeed, query?:string, sort:WireSort='importance') {
     const url = new URL(feed==='equation' ? equation : news + (query ? 'search' : 'news'));
     url.searchParams.set('limit',String(feed==='important'&&sort==='importance'?100:limit));
-    if (query) url.searchParams.set('q',query);
+    if (query) url.searchParams.set(feed==='equation' ? 'query' : 'q',query);
     if (feed==='important') url.search += '&hours=24&importance=2'+(sort==='importance'?'&sort=sources':'');
     const result=await this.request(url, feed!=='equation', json=>newsList(json,feed,this.clock(),sort));
     // The rolling window advances during cache hits, upstream 304s and outages.
