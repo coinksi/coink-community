@@ -100,7 +100,7 @@ import { missingChartSnapshotMessage, savedChartMarket } from '../shared/chart-s
 import type { ProductEdition, PublicEditionInfo } from './edition.ts';
 import { mountLocalHistory } from './local-history.ts';
 import { MAP_ROOT, MAP_ENTRY, MAP_TUNNEL, mapPolicy } from '../shared/liquidity-map.ts';
-import { attachCommunityResearch, createResearchService } from './research-api.ts';
+import { attachCommunityResearch, createCommunityResearchService } from './research-api.ts';
 import { attachResearchMcp } from './research-mcp.ts';
 import { researchOpenApi } from './research-openapi.ts';
 import type { Alert, ChatMessage, JournalEntry, Plan, Position, Session, Settings } from '../shared/types.ts';
@@ -221,7 +221,17 @@ export function createApp(store = new Store(), _legacyExchangeDeps: unknown = {}
   app.locals.edition = editionInfo;
   app.get('/api/edition', (_req, res) => res.json(editionInfo));
   if (!edition) {
-    const publicResearch = createResearchService(marketSnapshot, () => store.data.settings, orderFlowSnapshot);
+    // The local research API has no hosted identity or billing gate. Never
+    // expose the selected model through a public/proxied community deployment.
+    app.use('/api/v1', (req, res, next) => {
+      if (publicOrigin || deployment.trustedProxies.length || req.get('forwarded') || req.get('x-forwarded-for') ||
+          !['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress ?? '')) {
+        res.status(403).json({ code: 'loopback_required', error: '社区版研究接口仅支持本机直连。' });
+        return;
+      }
+      next();
+    });
+    const publicResearch = createCommunityResearchService(marketSnapshot, () => store.data.settings, orderFlowSnapshot);
     attachCommunityResearch(app, publicResearch);
     app.get('/api/v1/openapi.json', (_request,response) => response.json(researchOpenApi('community')));
     attachResearchMcp(app, publicResearch, () => ({ allow() {} }));
