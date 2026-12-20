@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { researchMethod } from '../../server/research-methods.ts';
-import { valueArea } from '../../server/profile-methods.ts';
+import { researchMethod } from '../../shared/method-calculation.ts';
+import { valueArea } from '../../shared/profile-methods.ts';
 import { summarizeChartTrades } from '../../shared/order-flow-sample.ts';
 import { computeIndicators } from '../../shared/indicators.ts';
 import type {MarketData} from '../../shared/types.ts';

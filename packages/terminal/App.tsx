@@ -70,6 +70,7 @@ import type { MapSend, MapSelection } from './LiquidityMap';
 import { terminalTarget, readTerminalMarket } from '../../src/feeds/terminal';
 import TerminalStats, { VenueTable } from '../../src/components/TerminalStats';
 
+const MethodPanel = loadFeature(() => import('./MethodPanel'), '研究方法');
 const GuestCharts = loadFeature(() => import('../../src/components/MultiChart'), '多图与指标');
 const BrowserBacktest = loadFeature(() => import('../../src/components/BrowserBacktest'), '浏览器回测');
 const MarketNews = loadFeature(
@@ -816,6 +817,7 @@ export default function App() {
       recordTime ?? `${new Date(time + 28800000).toISOString().slice(5, 19).replace('T', ' ')} UTC+8`;
     toast(`${label} · ${stamp}`);
   };
+  const [methodOpen, setMethodOpen] = useState(false);
   const [anchor, setAnchor] = useState<{ symbol: string; time: number; price?: number; recordTime: string }>();
   const openRecordChart = (s: string, time?: number, price?: number) => {
     const target = s.replace('/', '');
@@ -1048,6 +1050,7 @@ export default function App() {
                               >
                                 {t('跨所对比', 'Compare venues')}
                               </button>
+                              <button onClick={() => setMethodOpen(true)}>{t('研究方法','Methods')}</button>
                               <PriceWatch key={frame?.id} active={desk.active('chart')} frame={frame} toast={toast} />
                               <button onClick={() => setModal({ kind: 'simulate' })}>
                                 {t('浏览器回测', 'Backtest')}
@@ -1461,7 +1464,10 @@ export default function App() {
             </div>
           )}
         </main>
-        {modal?.kind === 'simulate' && (
+        {methodOpen && <Modal title={t('研究方法','Methods')} wide onClose={() => setMethodOpen(false)}>
+            <MethodPanel market={market ?? undefined}/>
+          </Modal>}
+          {modal?.kind === 'simulate' && (
           <Modal title={t('浏览器回测', 'Browser backtest')} wide onClose={() => setModal(null)}>
             <BrowserBacktest key={frame?.id + '|' + frame?.interval} frame={frame} />
           </Modal>

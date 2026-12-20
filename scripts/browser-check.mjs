@@ -56,6 +56,8 @@ try{
   await text(/隐私与数据|Privacy (and|&) data/i).click();
   await text(/备份与迁机|Backup and migration/).waitFor();
   await go('/data');
+  await page.locator('.marketNav171').waitFor();
+  assert.equal(await page.locator('iframe[name="coink-map:community"]').count(),0,'a fresh catalog entry must not mount the chart');
   const marketNav=page.locator('.marketNav171');
   await marketNav.getByText(/^数据源设置$|^Data sources$/).click();
   await text(/configure-storage.mjs/).waitFor();

@@ -21,7 +21,7 @@ import { dowStructures } from './dow.ts';
 import { priceActionStructures } from './price-action.ts';
 import { observeMarket } from '../shared/market-observation.ts';
 import { isProfessionalMethod } from '../shared/research-methods.ts';
-import { researchMethod } from './research-methods.ts';
+import { researchMethod } from '../shared/method-calculation.ts';
 export { METHODS, normalizeMethod } from '../shared/analysis-method.ts';
 export { findPivots, intervalSeconds } from './market-geometry.ts';
 

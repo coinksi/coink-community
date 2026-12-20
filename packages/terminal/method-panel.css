@@ -1,0 +1,8 @@
+.method-panel{display:grid;grid-template-columns:minmax(10rem,13rem) minmax(0,1fr);gap:20px;font-size:14px;line-height:1.65;font-variant-numeric:tabular-nums}
+.method-panel nav{display:flex;flex-direction:column;gap:2px}
+.method-panel nav button{background:transparent;color:inherit;text-align:left;border:0;padding:9px;border-radius:4px;cursor:pointer}
+.method-panel nav button:is(:hover,[aria-pressed=true]){background:color-mix(in srgb,var(--accent,#23b89d) 14%,transparent)}
+.method-panel nav button[aria-pressed=true]{font-weight:650;box-shadow:inset 2px 0 var(--accent,#23b89d)}
+.method-panel section{min-width:0;padding-block:8px;overflow-wrap:anywhere;line-height:1.7}
+.method-panel small{color:var(--text-muted,currentColor)}.method-panel label,.method-panel .button{display:block;margin-block:12px}.method-panel article{margin-top:16px;border-top:1px solid var(--border);padding-top:16px}
+@media(max-width:680px){.method-panel{grid-template-columns:1fr;gap:8px}.method-panel nav{flex-direction:row;overflow:auto;white-space:nowrap}.method-panel nav button{min-height:44px}}

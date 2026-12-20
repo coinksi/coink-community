@@ -12,7 +12,7 @@ import {steps,type StudyRequest,type StudyDelta,type StudyWindow,type MarketStud
 import {selection} from '../../shared/study-inspection.ts';
 import {METHODS} from '../../shared/analysis-method.ts';
 import {PROFESSIONAL_METHODS} from '../../shared/research-methods.ts';
-import {researchMethod} from '../../server/research-methods.ts';
+import {researchMethod} from '../../shared/method-calculation.ts';
 import {ChartRun,appendsStructures,marketFromChart,referenceFromChart} from '../../server/chart-assistant.ts';
 import {analyzeMarket} from '../../server/engine.ts';
 import {makeStudy,chartKey} from '../../server/study-facts.ts';
