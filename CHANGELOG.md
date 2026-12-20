@@ -1,5 +1,9 @@
 # CoinK Community
 
+## 1.11.0 · Unreleased
+
+Add a multi-market scanner, custom rules, event imports, observation logs, foreground recording and past-window comparison. Compare benchmarks, option skew and on-chain samples. See docs/rounds-111.md for limits and data sources.
+
 ## 1.10.0 · Unreleased
 
 Add nine methods from auction acceptance through Ichimoku and Donchian. Study closed bars, spot/perpetual changes and news reactions without an automatic model call. Track explicit hypotheses and invalidation conditions.

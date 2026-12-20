@@ -50,6 +50,25 @@ try{
   await go('/chart');
   await text(/知道了|Dismiss/).click();
   await page.locator('iframe[name="coink-map:community"]').waitFor();
+  const chartMenu=page.locator('.d17-link').filter({has:page.locator('a[href="/chart"]')});
+  for (const [label,selector] of [
+    [/研究方法|^Methods$/,'.method-panel'],[/事件日历与 ETF|Events & ETF/,'.market-events'],
+    [/流动性与研究日志|Liquidity & journal/,'.coink-observations'],[/市场扫描与提醒|Market scanner & alerts/,'.market-scanner'],
+  ]) {
+    await chartMenu.locator('summary').first().click();
+    await chartMenu.getByRole('button',{name:label}).first().click();
+    await page.locator(selector).waitFor();
+    if(selector==='.method-panel'){
+      assert.equal(await page.locator('.method-panel nav button').count(),12);
+      await page.locator('.method-panel nav button').last().click();
+      await page.locator('.method-panel textarea').waitFor();
+    }
+    await page.keyboard.press('Escape');
+    await page.locator(selector).waitFor({state:'hidden'});
+  }
+  await page.getByRole('button',{name:/^(选区研究|Range study)$/}).first().click();
+  await page.locator('dialog.selection-lab[open]').waitFor();
+  await page.keyboard.press('Escape');
   await go('/ai');
   await text(/^模型设置$|^Model settings$/).click();
   await text(/管理模型目录|Manage model catalog/).waitFor();
