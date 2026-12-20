@@ -81,3 +81,14 @@ test('option skew uses signed matched delta and refuses duplicated or expired po
   options.points.push(options.points[0]);
   assert.equal(researchMethod(m,method,{options}).status,'unavailable');
 });
+test('on-chain flow and cost require matching units and equally spaced observations',()=>{
+  const m=fixture(),method='链上成本与资金行为';
+  const chain={source:'fixture',asset:'BTC',quote:'USDT',rows:[0,1,2].map(i=>({timeMs:(m.updatedAt-3600*(2-i))*1000,
+    realizedPrice:100+i,inflow:20*i,outflow:10}))};
+  const study=researchMethod(m,method,{chain});
+  assert.equal(study.values.netFlow,30);
+  assert.equal(study.values.cumulativeNetFlow,30);
+  assert.equal(researchMethod(m,method,{chain:{...chain,quote:'USD'}}).status,'unavailable');
+  chain.rows[1].timeMs++;
+  assert.equal(researchMethod(m,method,{chain}).status,'unavailable');
+});

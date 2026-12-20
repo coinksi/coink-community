@@ -38,4 +38,19 @@ test('public methods use one market cutoff, genuine order-flow units and synchro
   }
   stale=true;
   assert.equal((await run('现货与永续基差')).methodStudy?.status,'unavailable');
+  const hour=Math.floor(time/3600000)*3600;
+  const studyInputs={
+    相对强弱与板块轮动:{benchmark:{symbol:'ETHUSDT',source:'fixture',interval:'1h',quote:'USDT',
+      closes:Array.from({length:21},(_,i)=>[hour-(21-i)*3600,90+i])}},
+    期权波动率与偏度:{options:{base:'BTC',source:'fixture',observedAtMs:time-5000,expiryMs:time+86400000,
+      points:[{type:'call',strike:225,delta:.25,iv:.7},{type:'put',strike:205,delta:-.25,iv:.8}]}},
+    链上成本与资金行为:{chain:{asset:'BTC',source:'fixture',quote:'USDT',
+      rows:[1,0].map(i=>({timeMs:(hour-i*3600)*1000,realizedPrice:200-i,inflow:150,outflow:140}))}},
+  };
+  for(const [method,input] of Object.entries(studyInputs)) {
+    assert.equal((await run(method)).methodStudy?.status,'unavailable');
+    const response=await service.run('evidence',{method,limit:120,studyInput:JSON.stringify(input)});
+    const study=researchResponseSchemas.evidence.parse(response).data.analysis.methodStudy!;
+    assert.notEqual(study.status,'unavailable',`${method}: ${study.limitations}`);
+  }
 });

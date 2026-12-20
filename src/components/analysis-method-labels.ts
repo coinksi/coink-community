@@ -22,6 +22,7 @@ const englishMethodNames: Readonly<Record<string, string>> = {
   '海龟与唐奇安': 'Turtle & Donchian Channels',
   '相对强弱与板块轮动': 'Relative Strength & Sector Rotation',
   '期权波动率与偏度': 'Options Volatility & Skew',
+  '链上成本与资金行为': 'On-chain Cost & Flows',
 };
 
 export function analysisMethodLabel(method: string, text: ReturnType<typeof useText>): string {

@@ -78,5 +78,28 @@ export function externalStudy(market:MarketData,bars:Candle[],result:MethodStudy
     result.status='available';
     return result;
   }
+  if(result.method==='链上成本与资金行为') {
+    const chain=data.chain;
+    if(!chain || chain.asset.toUpperCase()!==identity.base || chain.quote.toUpperCase()!==identity.quote)
+      return fail('缺少相同资产与报价币的链上记录，不假设不同计价币等值。');
+    const {rows,source}=chain,first=rows[0],last=rows.at(-1)!;
+    const stepMs=rows[1].timeMs-first.timeMs,ageMs=market.updatedAt*1000-last.timeMs;
+    if(stepMs<=0 || ageMs<0 || rows.some((r,i)=>r.timeMs!==first.timeMs+i*stepMs))
+      return fail('链上记录必须是研究时点之前按时间严格递增、等间隔的样本。');
+    if(ageMs>stepMs*2) return fail('链上最新样本已落后超过两个采样周期。');
+    const netFlow=last.inflow-last.outflow,prior=rows.at(-2)!;
+    const cumulativeNetFlow=rows.reduce((sum,r)=>sum+(r.inflow-r.outflow),0);
+    const changePct=(last.realizedPrice/first.realizedPrice-1)*100;
+    result.window.from=first.timeMs/1000;result.window.to=last.timeMs/1000;
+    result.values={source,records:rows.length,stepMs,ageMs,unit:identity.base,quote:identity.quote,
+      realizedPrice:last.realizedPrice,firstRealizedPrice:first.realizedPrice,changePct,inflow:last.inflow,
+      outflow:last.outflow,netFlow,previousNetFlow:prior.inflow-prior.outflow,cumulativeNetFlow};
+    result.evidence.push(`${source} · ${rows.length} 个等距样本，截至 ${new Date(last.timeMs).toISOString()}，已实现价格 ${fmt(first.realizedPrice)} → ${fmt(last.realizedPrice)} ${identity.quote}（${fmt(changePct)}%）。`,
+      `末期流入 ${last.inflow} − 流出 ${last.outflow} = 净流入 ${fmt(netFlow)} ${identity.base}，上期 ${fmt(prior.inflow-prior.outflow)}，样本合计 ${fmt(cumulativeNetFlow)} ${identity.base}。`);
+    result.levels=[{label:'Realized price',time:last.timeMs/1000,price:last.realizedPrice}];
+    result.limitations.push('仅按所提供的地址范围和统计口径计算。已实现价格不是账户持仓成本，流入流出不等于买卖成交或未来方向。');
+    result.status='available';
+    return result;
+  }
   return fail('此方法未接入。');
 }
