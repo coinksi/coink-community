@@ -36,3 +36,4 @@ for(const dir of ['terminal','news','data-market','wallet','ai-research','market
  for(const target of Object.values(JSON.parse(read(base+'package.json')).exports))assert(existsSync(base+target));
 }
 console.log('Verified '+files.length+' tracked files and workspace contracts');
+import './check-boundaries.mjs';

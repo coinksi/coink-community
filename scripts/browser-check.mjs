@@ -26,7 +26,7 @@ try{
     await delay(250);
   }
   assert.equal((await (await fetch(base+'/api/health/live')).json()).ok,true);
-  browser=await chromium.launch();
+  browser=await chromium.launch(process.env.COINK_BROWSER_CHANNEL==='chrome'?{channel:'chrome'}:{});
   const page=await browser.newPage({locale:'zh-CN',viewport:{width:1440,height:900}});
   page.setDefaultTimeout(15000);
   const errors=[];
