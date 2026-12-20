@@ -27,7 +27,7 @@ import {
   ChartNoAxesCombined,
   Cable,
 } from 'lucide-react';
-import Workspace from '../../src/components/Workspace';
+const Workspace = loadFeature(() => import('../../src/components/Workspace'), '研究与看盘');
 import { ModelSettingsContext } from '../../src/components/ModelDestination';
 import type { InstructionCandidate } from '../../src/components/ScopedInstructionControls';
 import type { MemoryCorrectionRequest, MemoryCorrectionTarget } from '../../src/memory-correction';
@@ -386,7 +386,9 @@ export default function App() {
   useEffect(() => {
     if (inMarkets) retainMarket(true);
   }, [inMarkets]);
-  const activeMap = (inMarkets || visitedMarket) && !restoringSession;
+  // Keep a visited workspace alive, but do not boot the chart on a news/data deep link.
+  const needsWorkspace = guest || desk.seen.includes('chart') || desk.seen.includes('ai');
+  const activeMap = needsWorkspace && (inMarkets || visitedMarket) && !restoringSession;
   const mapped = useMemo(
     () => (activeMap && frame && liveMarketActive ? readTerminalMarket(frame) : undefined),
     [frame, activeMap, liveMarketActive],
@@ -1313,7 +1315,7 @@ export default function App() {
                     )}
                   </div>
                 ) : (
-                  <CitationContext.Provider value={citation}>
+                  needsWorkspace && <CitationContext.Provider value={citation}>
                     <Workspace
                       aiHost={aiHost}
                       researchProgress={LiveResearch}
