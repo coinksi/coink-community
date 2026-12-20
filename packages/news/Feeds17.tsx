@@ -395,6 +395,9 @@ function Column({
                 >
                   {copied === s.key ? <span role="status">{t('已复制', 'Copied')}</span> : <Copy size={15} />}
                 </button>
+                <button type="button" title={t('按当前主图市场复盘事件','Review this event on the current chart')} onClick={()=>{
+                  locate(s.time);window.dispatchEvent(new CustomEvent('coink:review-story',{detail:{title:s.title,time:s.time,source:s.source,key:s.key}}));
+                }}>{t('复盘','Review')}</button>
                 <button title={t('定位图表', 'Locate')} onClick={() => locate(s.time)}>
                   <Crosshair size={14} />
                 </button>

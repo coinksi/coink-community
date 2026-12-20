@@ -1,3 +1,4 @@
+import {SelectionLab} from '../../packages/terminal/SelectionLab';
 import {outputIssue} from '../../shared/research-output';
 const AgentAnswer=loadFeature(async()=>({default:(await import('./AgentAnswer')).AgentAnswer}),'研究结果');
 import {AssistantMessage} from './AssistantMessage';
@@ -460,14 +461,15 @@ export default function Workspace(p:Props & {researchStart?:React.ComponentType<
    window.addEventListener('resize',dismiss);document.addEventListener('pointerdown',dismiss);
    return()=>{window.removeEventListener('resize',dismiss);document.removeEventListener('pointerdown',dismiss)};
  },[floating]);
- const clearSelection=()=>{pinAgent(undefined);setFocus(undefined);selectRange(undefined);setReuse(undefined);setObject(undefined);pick(false);mapAction('pick',{enabled:false});};
+ const labPick=useRef(false);
+ const clearSelection=()=>{labPick.current=false;pinAgent(undefined);setFocus(undefined);selectRange(undefined);setReuse(undefined);setObject(undefined);pick(false);mapAction('pick',{enabled:false});};
  const select=(f?:StudyFocus)=>{
    pick(false);if(!f||f.market!==visibleId)return;
    setFocus(f);selectRange(f);pinAgent(undefined);setReuse(undefined);setPanel(true);
    window.dispatchEvent(new CustomEvent('coink:float',{detail:'ai'}));setInput(v=>v||text('这段行情为什么异动？','What explains this move?'));
  };
  useEffect(()=>{
-   const onPick=(e:Event)=>{const m=(e as CustomEvent).detail;if(m.action==='drawing-picked'&&m.run===runKey&&m.key===visibleId+'|'+frame?.interval){chooseMark(m.id);const rect=document.querySelector('.coink-order-flow-workspace iframe')?.getBoundingClientRect();if(rect)moveEditor({x:Math.max(6,Math.min(innerWidth-310,rect.left+m.x)),y:Math.max(48,Math.min(innerHeight-120,rect.top+m.y+12))})}if(m.action==='picked'){if(m.clear)clearSelection();else select(m.focus);}};
+   const onPick=(e:Event)=>{const m=(e as CustomEvent).detail;if(m.action==='drawing-picked'&&m.run===runKey&&m.key===visibleId+'|'+frame?.interval){chooseMark(m.id);const rect=document.querySelector('.coink-order-flow-workspace iframe')?.getBoundingClientRect();if(rect)moveEditor({x:Math.max(6,Math.min(innerWidth-310,rect.left+m.x)),y:Math.max(48,Math.min(innerHeight-120,rect.top+m.y+12))})}if(m.action==='picked'){if(m.clear)clearSelection();else if(labPick.current){labPick.current=false;pick(false);setFocus(m.focus)}else select(m.focus);}};
    const onKey=(e:KeyboardEvent)=>{if(e.key==='Escape'){moveEditor(undefined);chooseMark('');clearSelection()}};
    window.addEventListener('coink:study-result',onPick);window.addEventListener('keydown',onKey);
    return ()=>{window.removeEventListener('coink:study-result',onPick);window.removeEventListener('keydown',onKey);};
@@ -726,6 +728,10 @@ export default function Workspace(p:Props & {researchStart?:React.ComponentType<
   {panelSlot&&createPortal(<button aria-label={text('AI 分析','AI analysis')} aria-pressed={panel} onClick={()=>setPanel(!panel)}><Activity size={14}/><span>{text('AI 分析','AI analysis')}</span></button>,panelSlot)}
   {memoryReview&&p.session?.id&&<MemoryCandidateDialog key={p.session.id} sessionId={p.session.id} symbol={p.session.symbol} onClose={()=>setMemoryReview(false)} onSaved={()=>{p.toast('记忆已确认保存，下一次新分析可选择使用');p.refreshData();}}/>}
   {p.terminal}
+  {p.terminal&&<SelectionLab frame={frame} busy={busy} onLocate={locate}
+    onPick={enabled=>{labPick.current=enabled;pick(enabled);mapAction('pick',{enabled})}}
+    onDraft={(target,draft)=>{clearSelection();setFocus(target);selectRange(target);setPanel(true);setSchool(false);
+      setInput(old=>old.trim()?old+'\n'+draft:draft);window.dispatchEvent(new CustomEvent('coink:float',{detail:'ai'}));}}/>}
   {panel&&paused&&p.aiHost&&createPortal(<aside className="assistant-panel">
     <header className="assistant-header"><strong>{text('图表分析','Chart analysis')}</strong><button onClick={()=>p.hideAI?p.hideAI():setPanel(false)}>{text('收起','Collapse')}</button></header>
     <div className="chart-ai-status" role="status">{paused} · {p.analysisHint}</div>
