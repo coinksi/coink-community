@@ -51,6 +51,7 @@ const toolTitles: Record<string, string> = {
   get_drawings: '图形',
   get_drawing_evidence: '画线依据',
   find_structures: '技术结构',
+  research_method: '专业方法证据',
   get_coverage: '覆盖缺口',
   use_skill: '研究方法',
   indicators: '技术指标',

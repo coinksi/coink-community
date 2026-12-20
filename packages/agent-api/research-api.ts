@@ -20,6 +20,7 @@ import { resolveAnalysisRequest } from '../../shared/analysis-request.ts';
 import { DEVELOPER_REQUEST_POLICY } from '../../shared/developer-request.ts';
 import { publicDerivatives, publicOrderFlow, publicSpot } from '../market-data/public-market.ts';
 import { marketCapabilities } from '../market-data/capabilities.ts';
+import { methodInputSchema, researchRequirements } from '../../shared/research-methods.ts';
 
 export const API_SCOPES = ['market:read', 'evidence:read', 'analysis:run'] as const;
 export type ApiScope = typeof API_SCOPES[number];
@@ -27,7 +28,7 @@ export const researchQuery = z.object({
   symbol: marketSymbolSchema.default('BTCUSDT'), interval: z.enum(INTERVALS).default('1h'),
   limit: z.coerce.number().int().min(60).max(500).default(300),
 }).strict();
-export const evidenceQuery = researchQuery.extend({ method: z.enum(METHODS).default('道氏理论') });
+export const evidenceQuery = researchQuery.extend({ method: z.enum(METHODS).default('道氏理论'), studyInput: methodInputSchema.optional() });
 export const analysisBody = evidenceQuery.extend({ message: z.string().trim().max(8000).default('分析当前市场结构并画出有依据的关键位'), requestId: z.string().uuid().optional() });
 export const derivativeQuery = z.object({ symbol: derivativesSymbolSchema.default('BTCUSDT') }).strict();
 export type ResearchKind = 'market' | 'derivatives' | 'evidence' | 'analysis';
@@ -38,6 +39,10 @@ export const RESEARCH_ROUTES: { kind: ResearchKind; method: 'GET' | 'POST'; path
   { kind: 'analysis', method: 'POST', path: '/api/v1/analysis', scope: 'analysis:run', label: 'AI 分析与经校验的绘图指令' },
 ];
 export function researchInput(kind: ResearchKind, input: unknown) {
+  if (kind === 'evidence' && input && typeof input === 'object' && 'studyInput' in input && typeof input.studyInput === 'string') {
+    try { input={...input,studyInput:JSON.parse(input.studyInput)}; }
+    catch { throw new RuntimeError(400,'invalid_study_input','studyInput 必须是 JSON 对象。'); }
+  }
   const parsed = (kind === 'analysis' ? analysisBody : kind === 'evidence' ? evidenceQuery : kind === 'derivatives' ? derivativeQuery : researchQuery).parse(input);
   if (kind === 'analysis') {
     const analysis = parsed as z.infer<typeof analysisBody>;
@@ -58,7 +63,7 @@ export function publicModelSettings(): Settings {
 export function researchCatalog(edition: 'community' | 'commercial', payment: unknown = null, analysisConfigured = false, marketEnabled = edition === 'community', orderFlowEnabled = marketEnabled) {
   const channels = marketCapabilities(marketEnabled, edition === 'community', orderFlowEnabled);
   return { schemaVersion: '1.0', product: 'Coink', edition, symbols: SYMBOLS, intervals: INTERVALS, methods: METHODS,
-    endpoints: RESEARCH_ROUTES, scopes: API_SCOPES, mcp: { path: '/api/v1/mcp', transport: 'streamable-http', tools: ['coink_market', 'coink_derivatives', 'coink_evidence', 'coink_analysis'], auth: edition === 'commercial' ? 'bearer' : 'loopback' },
+    endpoints: RESEARCH_ROUTES, methodRequirements:researchRequirements, scopes: API_SCOPES, mcp: { path: '/api/v1/mcp', transport: 'streamable-http', tools: ['coink_market', 'coink_derivatives', 'coink_evidence', 'coink_analysis'], auth: edition === 'commercial' ? 'bearer' : 'loopback' },
     marketCatalog: null, marketAvailability: marketEnabled
       ? { status: 'enabled', sources: { spot: ['binance'], derivatives: ['binance', 'okx'] }, browserChart: true, channels }
       : { status: 'unavailable', code: 'server_market_disabled', browserChart: true, channels },
@@ -110,6 +115,11 @@ export function createResearchService(marketProvider: SpotProvider = getMarket, 
       let data: unknown = market;
       if (kind !== 'market') {
         let referenceMarket: MarketData | undefined;
+        const studyInput: NonNullable<Parameters<typeof runPublicAnalysis>[0]['studyInput']> = {...input.studyInput};
+        if ((method==='现货与永续基差' || method==='合约持仓与杠杆结构') && derivatives && derivativesSymbolSchema.safeParse(market.symbol).success) {
+          try { studyInput.derivatives=await derivatives(market.symbol,signal); }
+          catch { signal?.throwIfAborted(); }
+        }
         if (normalizeMethod(method) === 'SMT背离') {
           const symbol = market.symbol === 'BTCUSDT' ? 'ETHUSDT' : 'BTCUSDT';
           try {
@@ -124,7 +134,7 @@ export function createResearchService(marketProvider: SpotProvider = getMarket, 
             market.warning = [market.warning, '同来源、同周期且同步的参考行情暂不可用；SMT保持中性，不补造跨资产证据。'].filter(Boolean).join('');
           }
         }
-        if (normalizeMethod(method) === '订单流') {
+        if (normalizeMethod(method) === '订单流' || method==='成交量分布') {
           const cutoff = Math.min(market.updatedAt * 1000, Date.now());
           try {
             if (!orderFlowProvider) throw serverMarketDisabled();
@@ -150,7 +160,7 @@ export function createResearchService(marketProvider: SpotProvider = getMarket, 
         }
         signal?.throwIfAborted();
         try {
-          data = await runPublicAnalysis({ market, method, settings, referenceMarket,
+          data = await runPublicAnalysis({ market, method, settings, referenceMarket, studyInput,
             message: kind === 'analysis' ? input.message : undefined, requestId, signal, includeModel: kind === 'analysis' });
         } catch (error) {
           signal?.throwIfAborted();

@@ -11,6 +11,8 @@ import type {Analysis,Session,Settings} from '../../shared/types.ts';
 import {steps,type StudyRequest,type StudyDelta,type StudyWindow,type MarketStudy} from '../../shared/market-study.ts';
 import {selection} from '../../shared/study-inspection.ts';
 import {METHODS} from '../../shared/analysis-method.ts';
+import {PROFESSIONAL_METHODS} from '../../shared/research-methods.ts';
+import {researchMethod} from '../../server/research-methods.ts';
 import {ChartRun,appendsStructures,marketFromChart,referenceFromChart} from '../../server/chart-assistant.ts';
 import {analyzeMarket} from '../../server/engine.ts';
 import {makeStudy,chartKey} from '../../server/study-facts.ts';
@@ -201,11 +203,20 @@ export async function investigate(p:Params){
    return new ChartRun(market,result,{...session,messages:bound?session.messages.filter(m=>m.analysis===prior):[]},runId,append&&!appendsStructures(question)?'保留原图，'+question:question,snapshot);
  };
  add('get_chart','Chart metadata, selected range and object',{},()=>({market:a.market,tf:a.tf,range:a.range,selected:a.chart}));
+ add('research_method','Read a professional method on the frozen chart. Optional AVWAP anchorTime is a candle open in UTC seconds. Use only returned evidence; never substitute zero for unavailable data.',
+   {method:z.enum(PROFESSIONAL_METHODS),anchorTime:z.number().int().positive().max(1e11).optional()},async(q,c)=>{
+     const {snapshot,snapshotIssue}=await frozen(c.signal);
+     if(!snapshot || snapshot.interval!==session.interval)return unavailable(snapshotIssue??'No synchronized chart');
+     const market=marketFromChart(snapshot,session.symbol,session.interval,Math.floor(cutoff/1000));
+     const result=researchMethod(market,q.method,{anchorTime:q.anchorTime});
+     if(result.status==='unavailable')return unavailable(result.limitations.join('；'));
+     return {market:a.market,tf:a.tf,coverage:result.status,timeUnit:'seconds',...result};
+   });
  add('get_drawings','Visible automatic lines and saved AI drawings',{},async(_,c)=>{if(bound)authorize();return {automatic:(await frozen(c.signal)).data.lines,drawings:bound?old?.objects:[]}});
  add('get_drawing_evidence','Read selected drawing rationale',{id:z.string()},q=>{if(!bound)return refuse('Chart changed');authorize();return old?.objects.find(o=>o.id===q.id)});
  add('find_structures','Detect structures by school without editing the chart',{school:z.enum(METHODS)},async(q,c)=>{const ch=await chartFor(q.school,c.signal,!!(bound&&old?.objects.length));const structures=(ch.state.structures??[]).map(({id,kind,label,points,status})=>({id,kind,label,points,status}));
    const {selection}=ch.context();
-   return {school:q.school,market:a.market,tf:a.tf,allowedIds:selection.allowedIds,pointTimeUnit:'seconds',structures,anchors:ch.evidence.filter(v=>v.kind==='user')}});
+   return {school:q.school,market:a.market,tf:a.tf,allowedIds:selection.allowedIds,pointTimeUnit:'seconds',structures,methodStudy:ch.analysis.methodStudy,anchors:ch.evidence.filter(v=>v.kind==='user')}});
  add('highlight_evidence','Temporary focus on a chart interval',{from:z.number().int().positive(),to:z.number().int().positive(),price:z.number().positive().optional()},q=>{
    if(q.to>cutoff||q.from>=q.to)return refuse('Invalid interval');record.focus={...q,market:a.market,interval:a.tf};return 'Temporary focus staged';
  },'control',true);

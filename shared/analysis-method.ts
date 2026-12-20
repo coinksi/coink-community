@@ -1,4 +1,5 @@
-export const METHODS = ['缠论', '订单流', 'ICT-SMC', 'SMT背离', '波浪理论', '威科夫', '谐波形态', '图表形态学', '裸K分析', '道氏理论', '江恩理论'] as const;
+import { PROFESSIONAL_METHODS } from './research-methods.ts';
+export const METHODS = ['缠论', '订单流', 'ICT-SMC', 'SMT背离', '波浪理论', '威科夫', '谐波形态', '图表形态学', '裸K分析', '道氏理论', '江恩理论', ...PROFESSIONAL_METHODS] as const;
 export type AnalysisMethod = typeof METHODS[number];
 
 export function normalizeMethod(method: string): string {
@@ -17,6 +18,15 @@ const aliases: [AnalysisMethod, RegExp][] = [
   ['裸K分析', /裸\s*k(?:线)?(?:分析)?|\bprice\s+action\b/gi],
   ['道氏理论', /道氏(?:理论)?|\bdow(?:\s+theory)?\b/gi],
   ['江恩理论', /江恩(?:理论)?|\bgann(?:\s+theory)?\b/gi],
+  ['拍卖市场理论', /拍卖市场(?:理论)?|\b(?:amt|auction market theory)\b/gi],
+  ['市场轮廓', /市场轮廓|\b(?:tpo|market profile)\b/gi],
+  ['成交量分布', /成交量分布|\bvolume profile\b/gi],
+  ['锚定VWAP', /锚定\s*VWAP|\b(?:avwap|anchored vwap)\b/gi],
+  ['合约持仓与杠杆结构', /合约持仓与杠杆结构|\bopen interest and leverage\b/gi],
+  ['现货与永续基差', /现货与永续基差|\bspot.perpetual basis\b/gi],
+  ['波动率与市场状态', /波动率与市场状态|\bvolatility regime\b/gi],
+  ['一目均衡表', /一目均衡表?|\bichimoku(?: cloud)?\b/gi],
+  ['海龟与唐奇安', /海龟(?:与唐奇安|交易法则)?|唐奇安(?:通道)?|\b(?:turtle trading|donchian(?: channels?)?)\b/gi],
 ];
 
 /** Used only to recognize a saved drawing's noun phrase. The original message

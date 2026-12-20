@@ -20,11 +20,13 @@ import { formatPrice } from '../shared/price-format.ts';
 import { dowStructures } from './dow.ts';
 import { priceActionStructures } from './price-action.ts';
 import { observeMarket } from '../shared/market-observation.ts';
+import { isProfessionalMethod } from '../shared/research-methods.ts';
+import { researchMethod } from './research-methods.ts';
 export { METHODS, normalizeMethod } from '../shared/analysis-method.ts';
 export { findPivots, intervalSeconds } from './market-geometry.ts';
 
 const fmt = formatPrice;
-export function analyzeMarket(market: MarketData, method: string, settings: Pick<Settings, 'accountBalance' | 'riskPercent'> | null, referenceMarket?: MarketData, gannConfig?: GannConfig, requestedDirection?: 'long' | 'short'): Analysis {
+export function analyzeMarket(market: MarketData, method: string, settings: Pick<Settings, 'accountBalance' | 'riskPercent'> | null, referenceMarket?: MarketData, gannConfig?: GannConfig, requestedDirection?: 'long' | 'short', inputs?: Parameters<typeof researchMethod>[2]): Analysis {
   method = METHODS.find(value => normalizeMethod(value) === normalizeMethod(method)) ?? method;
   const raw = market.candles, p = raw.at(-1)?.close;
   if (!p || !Number.isFinite(p)) throw new Error('当前行情没有有效价格，暂不能生成分析');
@@ -33,6 +35,15 @@ export function analyzeMarket(market: MarketData, method: string, settings: Pick
   const marketType = market.market?.type === 'perpetual' ? '永续合约' : market.market?.type === 'spot' ? '现货' : '市场';
   const marketInput = market.isDemo ? '使用演示行情' : market.provenance?.verification === 'user-provided' ? `使用用户提供、未经服务端核验的${marketType}快照` : `使用公开${marketType}行情`;
   const i = computeIndicators(closed);
+  const methodStudy = isProfessionalMethod(method) ? researchMethod(market, method, inputs) : undefined;
+  if (methodStudy) {
+    const {series:_series,...indicators}=i;
+    const { evidence, limitations, levels }=methodStudy;
+    return { symbol:market.symbol,interval:market.interval,method,methodStudy,bias:'neutral',price:p,observation,
+      summary:`${method}：${evidence[0]??limitations[0]}`, support:[],resistance:[],referenceLevels:[],indicators,scenarios:[],
+      drawings:levels.map(({price,label})=>({price,label,color:'#3da998'})), chartPatterns:[], detectedStructures:[],
+      dataSource:market.source,isDemo:market.isDemo,evidence,limitations:[marketInput,...limitations] };
+  }
   if (closed.length < 50) {
     const {series:_series,...indicators}=i;
     return {symbol:market.symbol,interval:market.interval,method,bias:'neutral',price:p,observation,

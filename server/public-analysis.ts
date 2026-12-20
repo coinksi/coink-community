@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
+import { RuntimeError } from './runtime-error.ts';
 import type { Analysis, MarketData, Session, Settings } from '../shared/types.ts';
 import type { ChartEvidence } from '../shared/chart.ts';
 import { METHODS, normalizeMethod, requestedAnalysisMethod } from '../shared/analysis-method.ts';
@@ -23,6 +24,7 @@ export type PublicAnalysisInput = {
   signal?: AbortSignal;
   includeModel?: boolean;
   referenceMarket?: MarketData;
+  studyInput?: Parameters<typeof analyzeMarket>[6];
 };
 export type PublicAnalysisResult = {
   requestId: string;
@@ -56,7 +58,9 @@ export async function runPublicAnalysis(input: PublicAnalysisInput): Promise<Pub
   const reference = input.referenceMarket ? publicMarketSnapshot(input.referenceMarket) : undefined;
   if (reference && (reference.interval !== market.interval || reference.source !== market.source || reference.isDemo !== market.isDemo))
     throw new Error('参考行情必须与主行情同周期、同来源且演示标识一致');
-  const analysis = analyzeMarket(market, method, { accountBalance: 1, riskPercent: 1 }, reference, resolveGannRequest(undefined, message));
+  const analysis = analyzeMarket(market, method, { accountBalance: 1, riskPercent: 1 }, reference, resolveGannRequest(undefined, message), undefined, input.studyInput);
+  if (input.includeModel && analysis.methodStudy?.status === 'unavailable')
+    throw new RuntimeError(503,'method_evidence_unavailable',`${analysis.methodStudy.limitations[0]} 未调用模型。`);
   // Public evidence is not a personalized account or portfolio recommendation.
   analysis.intent = 'general';
   analysis.requestScope = {...requestScope,purpose:'market'};
@@ -97,5 +101,10 @@ function publicMarketSnapshot(market: MarketData): MarketData {
   const values = chartSnapshotValues(snapshot.candles);
   if (!values) throw new Error('行情数值无效，未生成研究结果');
   // Do not trust stale indicators supplied alongside a different candle series.
-  return { ...structuredClone(market), ...values, candles: snapshot.candles };
+  // Chart recomputation yields a sample ticker. Preserve an independently
+  // timestamped exchange quote for basis instead of silently using the last bar.
+  const ticker = market.ticker.window === '24h' && market.ticker.observedAtMs &&
+    Math.abs(market.ticker.observedAtMs - market.updatedAt*1000) <= 90_000
+    ? structuredClone(market.ticker) : values.ticker;
+  return { ...structuredClone(market), ...values, ticker, candles: snapshot.candles };
 }
