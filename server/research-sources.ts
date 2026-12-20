@@ -39,7 +39,7 @@ export function externalStudy(market:MarketData,bars:Candle[],result:MethodStudy
     const [base,...others]=aligned;
     const own={symbol:market.symbol,source:market.source,...returns(sample.map(b=>b.close))};
     const group=[own,...others].sort((a,b)=>b.after-a.after);
-    const rank=(row:typeof own,field:'before'|'after')=>1+group.filter(other=>other[field]>row[field]).length;
+    const rank=(row:ReturnType<typeof returns>,field:'before'|'after')=>1+group.filter(other=>other[field]>row[field]).length;
     result.window.from=sample[0].time;result.window.to=last.time;
     result.values={benchmark:base.symbol,source:base.source,returnPct:own.after,benchmarkPct:base.after,
       excessPp:own.after-base.after,priorExcessPp:own.before-base.before,peers:others.length,
