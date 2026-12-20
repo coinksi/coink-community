@@ -1,6 +1,6 @@
 # CoinK Community
 
-## 1.9.0 · Unreleased
+## 1.9.0 · 2026-12-21
 
 Establish independent workspaces, local adapters, shared contracts and GitHub Flow checks.
 
