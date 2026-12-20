@@ -1,5 +1,9 @@
 # CoinK Community
 
+## 1.10.0 · Unreleased
+
+Add nine methods from auction acceptance through Ichimoku and Donchian. Study closed bars, spot/perpetual changes and news reactions without an automatic model call. Track explicit hypotheses and invalidation conditions.
+
 ## 1.9.2 · Unreleased
 
 Use canonical terminal and market modules. Add startup checks, Windows bootstrap, container instructions and asset reporting. Includes the 1.9.1 order recovery, migration, evidence, alert and news changes.
