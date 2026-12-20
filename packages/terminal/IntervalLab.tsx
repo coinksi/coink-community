@@ -4,7 +4,7 @@ import {useText} from '../../src/language';
 import {download} from '../../src/api';
 import {isGuestWorkspace,onStorageScopeChange,scopedStorageKey} from '../../src/storage';
 import {feedTarget,venues} from '../../src/feeds/mapper';
-import type {FeedTarget} from '../../src/feeds/types';
+import type {FeedTarget} from '../contracts/feeds';
 import type {TerminalFrame} from '../../shared/terminal-feed';
 import {MARKET_INTERVALS,chartInterval,nextCandleTime} from '../../shared/market-intervals';
 import {capture,recordings,recordId,forget,type Archive} from './recordings';

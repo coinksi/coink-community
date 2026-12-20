@@ -1,5 +1,5 @@
 import {directGet,feedTarget,readBars} from '../../src/feeds/mapper';
-import type {FeedTarget, WorkerUpdate, Pulse} from '../../src/feeds/types';
+import type {FeedTarget, WorkerUpdate, Pulse} from '../contracts/feeds';
 import { merge, sample, type Recording } from './interval-study';
 
 export const marketId = (t:FeedTarget) => `${t.source}${t.type==='spot'?'spot':''}:${t.exchangeSymbol}`;

@@ -1,6 +1,6 @@
 import { chartInterval, floorCandleTime, nextCandleTime } from '../../shared/market-intervals.ts';
 import {observe, type Range} from './selection-lab.ts';
-import type {Pulse} from '../../src/feeds/types.ts';
+import type {Pulse} from '../contracts/feeds.ts';
 
 export type Sample = {time:number; book?:Pulse['book']; exchangeTime?:number; taker?:Pulse['taker']};
 export type Recording = {market:string;interval:string;rows:number[][]; samples:Sample[]; updated:number};

@@ -1,4 +1,4 @@
-import type {Book, Pulse} from '../../src/feeds/types.ts';
+import type {Book, Pulse} from '../contracts/feeds.ts';
 
 export type Side='bids'|'asks';
 export type Wall={side:Side;price:number;before:number|null;after:number|null};

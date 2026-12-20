@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState,type FormEvent} from 'react';
 import {z} from 'zod';
 import type {TerminalFrame} from '../../shared/terminal-feed';
-import type {WorkerUpdate} from '../../src/feeds/types';
+import type {WorkerUpdate} from '../contracts/feeds';
 import {terminalTarget} from '../../src/feeds/terminal';
 import {api,download} from '../../src/api';
 import {useText} from '../../src/language';

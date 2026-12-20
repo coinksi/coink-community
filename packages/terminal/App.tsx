@@ -1,3 +1,4 @@
+import ScannerLauncher from './scanner/ScannerLauncher';
 import {groups} from './navigation';
 import {Toolbar,ToolGroup} from './Toolbar';
 import {Placeholder} from '../../src/ui/Loading';
@@ -70,6 +71,8 @@ import type { MapSend, MapSelection } from './LiquidityMap';
 import { terminalTarget, readTerminalMarket } from '../../src/feeds/terminal';
 import TerminalStats, { VenueTable } from '../../src/components/TerminalStats';
 
+const Events = loadFeature(() => import('./events/Events'), '事件日历');
+const ObservationLog = loadFeature(() => import('./ObservationLog'), '流动性与日志');
 const MethodPanel = loadFeature(() => import('./MethodPanel'), '研究方法');
 const GuestCharts = loadFeature(() => import('../../src/components/MultiChart'), '多图与指标');
 const BrowserBacktest = loadFeature(() => import('../../src/components/BrowserBacktest'), '浏览器回测');
@@ -817,6 +820,13 @@ export default function App() {
       recordTime ?? `${new Date(time + 28800000).toISOString().slice(5, 19).replace('T', ' ')} UTC+8`;
     toast(`${label} · ${stamp}`);
   };
+  const [researchTool,openTool] = useState<'events'|'journal'>();
+  const locateEvent=(asset:string,timeMs:number)=>{
+    openTool(undefined);
+    desk.navigate('chart');
+    const base=asset.replace('/','').toUpperCase();
+    openRecordChart(base.endsWith('USDT')?base:base+'USDT',timeMs);
+  };
   const [methodOpen, setMethodOpen] = useState(false);
   const [anchor, setAnchor] = useState<{ symbol: string; time: number; price?: number; recordTime: string }>();
   const openRecordChart = (s: string, time?: number, price?: number) => {
@@ -1051,6 +1061,11 @@ export default function App() {
                                 {t('跨所对比', 'Compare venues')}
                               </button>
                               <button onClick={() => setMethodOpen(true)}>{t('研究方法','Methods')}</button>
+                              <ScannerLauncher active={desk.active('chart')} toast={toast} onChart={(symbol,source,type)=>{
+                                desk.navigate('chart');requestChart(symbol,interval,{source,type},true);
+                              }}/>
+                              <button onClick={()=>openTool('events')}>{t('事件日历与 ETF','Events & ETF')}</button>
+                              <button onClick={()=>openTool('journal')}>{t('流动性与研究日志','Liquidity & journal')}</button>
                               <PriceWatch key={frame?.id} active={desk.active('chart')} frame={frame} toast={toast} />
                               <button onClick={() => setModal({ kind: 'simulate' })}>
                                 {t('浏览器回测', 'Backtest')}
@@ -1464,6 +1479,9 @@ export default function App() {
             </div>
           )}
         </main>
+        {researchTool && <Modal wide title={researchTool==='events'?t('事件日历与 ETF','Events & ETF'):t('流动性与研究日志','Liquidity & journal')} onClose={()=>openTool(undefined)}>
+          {researchTool==='events'?<Events onLocate={locateEvent}/>:<ObservationLog frame={frame} onLocate={locateEvent}/>}
+        </Modal>}
         {methodOpen && <Modal title={t('研究方法','Methods')} wide onClose={() => setMethodOpen(false)}>
             <MethodPanel market={market ?? undefined}/>
           </Modal>}
