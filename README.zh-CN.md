@@ -39,3 +39,7 @@ npm start
 ## 许可
 
 自 v1.8.0 起，自有社区代码使用 [Apache-2.0](LICENSE)，历史版本保留 [MIT](LICENSE-MIT)。独立组件与数据权利见 [NOTICE](NOTICE) 和[第三方声明](THIRD_PARTY_NOTICES.md)。
+
+## 1.9 development
+
+[Architecture](ARCHITECTURE.md) · [Development](DEVELOPMENT.md) · [Contracts](API.md) · [Design](DESIGN.md) · [Releases](RELEASING.md)

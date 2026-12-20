@@ -49,3 +49,7 @@ Run `npm run dev` for local development and `npm run build` for a production bui
 ## License
 
 Since v1.8.0, CoinK Community is licensed under [Apache-2.0](LICENSE). Earlier releases retain their [MIT terms](LICENSE-MIT). See [NOTICE](NOTICE) and [third-party notices](THIRD_PARTY_NOTICES.md) for independent components and data rights.
+
+## 1.9 development
+
+[Architecture](ARCHITECTURE.md) · [Development](DEVELOPMENT.md) · [Contracts](API.md) · [Design](DESIGN.md) · [Releases](RELEASING.md)

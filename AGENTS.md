@@ -1,0 +1,2 @@
+# CoinK Community
+Read DEVELOPMENT.md and ARCHITECTURE.md before edits. Start with node tools/team.mjs status. Use one issue, branch and worktree per task. Claim exact files first; run check before and after committing. Coordinate shared interfaces via PR. Never stage unrelated changes or overwrite work in progress. Use isolated local data. Never send mail, call paid models, sign payments or publish during testing. Only the owner merges and releases. Do not include hosted infrastructure or private data. Use synthetic or redacted evidence.
