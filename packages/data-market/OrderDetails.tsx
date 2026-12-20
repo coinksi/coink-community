@@ -26,6 +26,7 @@ export function OrderDetails({order:o,route,label,render,refresh}:{order:Order;r
   return <details style={{overflowWrap:'anywhere'}}>
     <summary><time>{new Date(o.created).toLocaleString()}</time><span>{route?`${route.source} · ${route.title}`:o.id.slice(0,8)} · {label}</span><strong>{o.amount?price402(o.amount)+' USDC':t('待核对','Unverified')}</strong></summary>
     <p>{t('订单编号','Order')} · {o.id}</p>
+    {!o.route&&<p>{t('旧版订单没有保存查询参数和授权期限。有交易记录时可凭交易哈希核对；无法确认时请联系供应商。','Legacy order without parameters or expiry. Check with a transaction hash or contact the provider.')}</p>}
     {o.params&&<p>{t('查询参数','Parameters')} · {o.params}</p>}
     {o.tx&&<p><a href={'https://basescan.org/tx/'+o.tx} target="_blank" rel="noreferrer">{t('查看 Base 交易','Base transaction')} · {o.tx}</a></p>}
     {pending&&<label>{t('交易哈希（如有）','Transaction hash (if available)')} <input autoComplete="off" value={tx} onChange={e=>setTx(e.target.value)} placeholder="0x…"/></label>}

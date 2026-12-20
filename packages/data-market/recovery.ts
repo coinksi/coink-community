@@ -70,7 +70,7 @@ export async function reconcile(order:Context, tx?:`0x${string}`) {
     if(receipt.status!=='success'||receipt.blockNumber>block.number)return;
     const logs=parseEventLogs({abi,logs:receipt.logs.filter(l=>l.address.toLowerCase()===usdc)});
     const auth=logs.find(l=>l.eventName==='AuthorizationUsed'&&createHash('sha256').update(l.args.nonce.toLowerCase()).digest('hex')===order.nonce);
-    if(!auth||auth.eventName!=='AuthorizationUsed')return;
+    if(!auth||auth.eventName!=='AuthorizationUsed'||(order.payer && auth.args.authorizer.toLowerCase()!==order.payer.toLowerCase()))return;
     const recipient=order.route?quoteTarget(order.route,JSON.parse(order.params)).payee:undefined;
     if(!logs.some(l=>l.eventName==='Transfer'&&l.args.from===auth.args.authorizer&&(!recipient||recipient===l.args.to.toLowerCase())&&l.args.value===BigInt(order.amount)))return;
     return 'paid_no_data';

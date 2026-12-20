@@ -5,6 +5,7 @@ const exactKeys = new Set(['coink:research-favorites-171','news17','news17.saved
 const prefixes = ['coink:price-watch:v1:','haolo-market-drawings:', 'coink:gann:v1:'];
 function allowed(key:string){
   const chart='coink-map:community:';
+  if(/^coink:desk17:(?:open|(?:news|ai|data)(?::(?:min|max))?)$/.test(key))return true;
   if(scopedStorageKey('')==='' && key.startsWith(chart))return backedKey(key.slice(chart.length));
   return exactKeys.has(key)||prefixes.some(prefix=>key.startsWith(prefix));
 }

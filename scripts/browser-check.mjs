@@ -38,6 +38,7 @@ try{
     const u=new URL(r.request().url());
     if(u.origin!==base)return r.abort();
     if(u.pathname.startsWith('/api/news')){
+      if(!listed && u.pathname.endsWith('/events/report-17'))return r.fulfill({status:503,json:{error:'unavailable'}});
       const result=u.pathname.endsWith('/events/report-17')?{key:item.key,title:item.title,first:now,firstSource:item.source,reports:[item]}:
         listed&&u.searchParams.get('feed')==='latest'?[item]:[];
       return r.fulfill({json:{data:result,checked:now,stale:false}});
@@ -45,7 +46,7 @@ try{
     return r.continue();
   });
   const go=path=>page.goto(base+path,{waitUntil:'domcontentloaded'});
-  const text=re=>page.getByText(re).first();
+  const text=re=>page.getByText(re).filter({visible:true}).first();
   await go('/chart');
   await text(/知道了|Dismiss/).click();
   await page.locator('iframe[name="coink-map:community"]').waitFor();
@@ -55,9 +56,10 @@ try{
   await text(/隐私与数据|Privacy (and|&) data/i).click();
   await text(/备份与迁机|Backup and migration/).waitFor();
   await go('/data');
-  await text(/^数据源设置$|^Data sources$/).click();
+  const marketNav=page.locator('.marketNav171');
+  await marketNav.getByText(/^数据源设置$|^Data sources$/).click();
   await text(/configure-storage.mjs/).waitFor();
-  await text(/^我的查询$|^History$/).click();
+  await marketNav.getByText(/^我的查询$|^History$/).click();
   await page.locator('h2').filter({hasText:/我的查询|My history/}).waitFor();
   await go('/news');
   const story=page.locator('article[data-story="report-17"]');
@@ -65,10 +67,12 @@ try{
   await story.locator('[aria-pressed="true"]').waitFor();
   listed=false;
   await page.reload();
-  await page.locator('.n17 > .line17 button[aria-pressed]').click();
+  await page.locator('.n17 > .line17:not(.n17tabs) button[aria-pressed]').click();
   await story.getByText('Saved BTC headline').first().waitFor();
   await story.getByText(/^(详情|Details)$/).click();
   await page.locator('.wire-story h1').waitFor();
+  await text(/正在阅读本地收藏|Saved copy/).waitFor();
+  listed=true;
   await page.setViewportSize({width:390,height:844});
   await go('/?view=news&event=report-17');
   await page.locator('.wire-story').getByText(/Archived body/).first().waitFor();

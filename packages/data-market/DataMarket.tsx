@@ -8,6 +8,7 @@ import { api,ApiError } from '../../src/api';
 import { useLanguage, useText } from '../../src/language';
 import { getScopedItem, setScopedItem, isGuestWorkspace } from '../../src/storage';
 import { check402, price402, type Quote402 } from '../../shared/data-market';
+import {walletIssue} from '../wallet/browserWallet';
 import { sign, type WalletSession } from '../../src/feeds/wallet';
 import {
   X,
@@ -554,7 +555,7 @@ export default function DataMarket({
         unknown: submitted && !(e instanceof ApiError && [400,403,409].includes(e.status)) || e instanceof ApiError && e.data?.code==='existing_order',
         message: e instanceof ApiError && (e.status<500||e.data?.code==='paid_no_data') ? e.message : submitted
           ? t('付款待核对，请先查看我的查询', 'Check payment history before retrying')
-          : (e as {code?:number})?.code===4001 ? t('已取消签名，未付款','Signature cancelled. No payment.') : String((e as Error).message),
+          : walletIssue(e)==='WALLET_REJECT' ? t('已取消签名，未付款','Signature cancelled. No payment.') : String((e as Error).message),
       });
     } finally {
       locks.current.delete(id);
@@ -864,6 +865,7 @@ export default function DataMarket({
               page(id);
               note('');
               if (id === 'orders') void run(async () => access(await api('/data-market/history')));
+              if (id === 'keys') void run(async () => configure((await api('/data-market/providers')).credentials));
             }}
           >
             {
@@ -1686,7 +1688,7 @@ export default function DataMarket({
                           : 'button'
                       }
                       onClick={() => {
-                        if (unknown) {page('orders');void run(refresh);}
+                        if (unknown) {page('orders');patch(id,{unknown:false});void run(refresh);}
                         else if (status === 'quote' && !connected) showWallet();
                         else if (status === 'key') page('keys');
                       }}
