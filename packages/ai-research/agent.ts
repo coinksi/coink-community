@@ -87,7 +87,7 @@ export async function investigate(p:Params){
        const summary=a.language==='zh'?'授权数据样本 '+detail.rows+' 行，含时间 '+(detail.timedRows??0)+' 行。':'Authorized sample: '+detail.rows+' rows, '+(detail.timedRows??0)+' timestamped. ';
        const caution=detail.truncated||detail.omitted?(a.language==='zh'?'已截断或省略部分字段，不能代表完整区间。':'Truncated or omitted fields. Not a complete interval.'):(a.language==='zh'?'未核实完整区间覆盖。':'Full interval coverage not verified.');
        if(!record.warnings.includes(summary+caution)&&record.warnings.length<8)record.warnings.push(summary+caution);
-     }else if((sample?.gaps?.length||sample?.more||sample?.next||quality==='partial'||quality==='unavailable')&&record.warnings.length<8){
+     }else if((sample?.gaps?.length||sample?.more||sample?.next||quality==='partial'||quality==='missing'||quality==='unavailable')&&record.warnings.length<8){
        const warning=a.language==='zh'?'部分资料有缺口或分批返回，请按证据核对覆盖时间，不将缺样视为零。':'Some sources have gaps or paged results. Check time ranges; missing samples are not zero.';
        if(!record.warnings.includes(warning))record.warnings.push(warning);
      }

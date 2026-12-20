@@ -1,7 +1,7 @@
 import { history, historyQuery } from './history.ts';
 import { acknowledgeDelivery } from './recovery.ts';
 import { projectMarketData, type Coverage } from './coverage.ts';
-import {localOwner,prepareRecovery,reserveOrder,blocked,reconcile,resultLocation,usable,type Context} from './recovery.ts';
+import {localOwner,prepareRecovery,reserveOrder,blocked,reconcile,resultLocation,processing,usable,type Context} from './recovery.ts';
 import type { Application, Request } from 'express';
 import { randomUUID, createHash, randomBytes } from 'node:crypto';
 import { join, dirname } from 'node:path';
@@ -474,12 +474,16 @@ export function dataMarket(
       }catch{throw Error('No verified quote: '+issue)}
   }
   const recent = new Map<string,{until:number; json:unknown}>();
+  function markWaiting(id:string){
+    db(d=>d.prepare('INSERT OR IGNORE INTO coink_delivery_wait(id,checked) VALUES(?,?)').run(id,Date.now()));
+  }
   function finish(who:string,id:string,json:unknown,save:boolean) {
     const serialized=save?JSON.stringify(json):'';
     // Leave headroom for the rest of the order on stores with a 2 MiB row limit.
     if(!community && Buffer.byteLength(serialized)>1500000)save=false;
     db(d=>databaseTransaction(d,()=>{
       if(!d.prepare("UPDATE coink_orders SET state='confirmed' WHERE id=? AND owner=? AND state='paid_no_data'").run(id,who).changes)throw Error('Order changed');
+      d.prepare('DELETE FROM coink_delivery_wait WHERE id=?').run(id);
       if(save)d.prepare('UPDATE coink_order_context SET result=? WHERE id=?').run(serialized,id);
     }));
     for (const [key,item] of recent) if(item.until<=Date.now())recent.delete(key);
@@ -627,13 +631,19 @@ export function dataMarket(
         const url=row.resultUrl&&resultLocation(row.route,row.params,row.resultUrl);
         if(!url || !['paid_no_data','confirmed'].includes(row.state))return void res.json({state:row.state,manual:true});
         const json=await query(url,async r=>{
+          if(r.status===202)return null;
           if(r.status!==200)throw Error();
           const data=await readJson(r,8000000);
+          if(processing(data))return null;
           if(!usable(data))throw Error();
           return data;
         });
         assertRequestAccess();
         if(!permitted(req,row.route))return void res.sendStatus(403);
+        if(json===null){
+          if(row.state==='paid_no_data')markWaiting(id);
+          return void res.json({state:row.state,processing:true});
+        }
         if(row.state==='paid_no_data'){
           finish(who,id,json,!!canSave&&capability(req,row.route,who).save);
         }
@@ -693,7 +703,7 @@ export function dataMarket(
         app.locals.onMarketOutcome?.(id,'not_sent');
         throw error;
       }
-      let recoverable=false;
+      let recoverable=false,waiting=false;
       let tx = '',
         amount = r.scheme === 'exact' ? r.amount : '';
       try {
@@ -731,17 +741,19 @@ export function dataMarket(
               d.prepare("UPDATE coink_orders SET state='paid_no_data',tx=?,amount=? WHERE id=? AND owner=? AND state='pending'").run(tx,amount,id,who);
               if(location)d.prepare('UPDATE coink_order_context SET resultUrl=? WHERE id=?').run(location,id);
             }));
-            if (!response.ok || response.status===202) throw Error();
+            if(response.status===202){waiting=true;markWaiting(id);throw Error()}
+            if (!response.ok) throw Error();
             return readJson(response, body ? 16000000 : 8000000);
           },
           proof,
           body,
         );
+        if(processing(json)){waiting=true;markWaiting(id);throw Error()}
         if (!usable(json)) throw Error();
         const storage=finish(who,id,json,q.save && capability(req,order.route,who).save);
         const {data,coverage}=projectMarketData(json);
         assertRequestAccess();
-        if (q.ai) {
+        if (q.ai && capability(req,order.route,who).ai) {
           for (const [k, v] of readings) if (v.expires <= Date.now()) readings.delete(k);
           if (data && data.length <= 24000 && readings.size < 100)
             readings.set(id, { owner: who, path: order.route, expires: Date.now() + 600000, data, coverage });
@@ -759,7 +771,7 @@ export function dataMarket(
         res
           .status(502)
           .json({
-            code: tx?'paid_no_data':'payment_unknown', orderId:id, error: tx
+            code: tx?'paid_no_data':'payment_unknown', orderId:id, processing:waiting, error: waiting?'已付款，供应商处理中，请稍后补取 / Paid. Provider processing; retrieve later.':tx
               ? '已付但无可用数据 / Paid without usable data'
               : '付款待核对，请勿重试 / Payment pending, do not retry',
           });
