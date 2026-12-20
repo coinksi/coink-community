@@ -1,7 +1,11 @@
 import { elliottMultipleZigzagInstruction } from './elliott-multiple-zigzag';
 import { elliottDiagonalInstruction } from './elliott-diagonal';
 import { elliottTruncatedInstruction } from './elliott-truncated';
+import { isProfessionalMethod, researchRequirements } from './research-methods';
 export function drawingSchool(method: string) {
+  if (isProfessionalMethod(method)) return { hint:researchRequirements[method],
+    prompt:`请按${method}核对数据时间、样本范围、计算口径及局限；缺少必要资料时明确说明，不推断方向。`,
+    example:`例如「按${method}分析当前样本，哪些证据可以核对？」` };
   const profiles: Record<string, { hint: string; prompt: string; example: string }> = {
     '缠论': { hint: '包含处理、分型、笔、线段、中枢、离开回试与递归走势候选', prompt: '请按缠论画线：先处理K线包含关系，再标出顶底分型、笔、特征序列线段和第一层线段中枢。区分已定型笔、可延伸末笔、已确认线段与待确认末段；中枢只用同层已确认输入，初始核心固定，按同形成方向Z段与核心有交集（含边界）延伸，反向连接段不单独延伸。笔中枢仅作单独请求的对照，不以价格高于或低于中枢确认趋势；不编造走势类型递归中枢、背驰和买卖点。', example: '可输入“画出缠论笔和线段”“只画线段中枢”“画笔中枢作对照”“只画K线中枢”“画递归走势候选”“画中枢离开与首次回试”“隐藏顶底分型”。' },
     'ICT-SMC': { hint: 'FVG、订单块、局部收盘突破与影线扫回候选', prompt: '请按ICT-SMC检查同一份已收盘证据：FVG原始区与剩余区、订单块候选、首次收盘突破、同向BOS、反向CHoCH候选及单独的影线扫回候选。引用smc中的实际拐点、左右2根确认时刻、事件OHLC与此前局部突破方向；首次突破不冒称趋势延续，影线扫回不当作收盘突破或反转证明。局部事件不单独生成方向或入场信号。完全回补FVG与远端收盘失效订单块撤下；旧图未保存事件依据时明确未知。未检测交易时段、Kill Zone、纽约当地时间或夏令时条件；其他未支持ICT概念须明说，不以FVG代替。', example: '可输入“只画影线扫回”“只画初始突破”“标出FVG和订单块”“只保留BOS与CHoCH”。' },

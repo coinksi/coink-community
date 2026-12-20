@@ -15,7 +15,7 @@ export type MarketData = {
   priceScale?: import('./market-data.ts').MarketPriceScale;
   quality?: import('./market-data.ts').MarketQuality;
   provenance?: import('./market-data.ts').MarketProvenance;
-  ticker: { price: number; change: number; high: number; low: number; volume: number; window?: '24h' | 'sample' };
+  ticker: { price: number; change: number; high: number; low: number; volume: number; window?: '24h' | 'sample'; observedAtMs?: number };
   orderbook?: { bids: [number, number][]; asks: [number, number][] };
   orderFlow?: import('./order-flow.ts').OrderFlowSnapshot;
   indicators: Indicators;
@@ -41,6 +41,7 @@ export type AnalysisContext = {
   exchangeSnapshot: { available: boolean; source: 'binance-read-only'; updatedAt?: number; ageSeconds?: number; stale?: boolean; estimatedTotalUsdt?: number; balances?: Pick<ExchangeBalance, 'asset' | 'free' | 'locked' | 'total' | 'valueUsdt'>[]; warnings: string[] };
 };
 export type Analysis = {
+  methodStudy?: import('./research-methods.ts').MethodStudy;
   memoryLineage?: import('./memory-scope.ts').MemoryLineage;
   correction?: import('./chart-correction.ts').ChartCorrection;
   attachmentReceipt?: import('./attachment-evidence.ts').AttachmentReceipt;

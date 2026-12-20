@@ -13,14 +13,27 @@ import { smcConvention } from '../shared/smc-structure.ts';
 
 export function schoolDrawingPlan(market: MarketData, analysis: Analysis, message: string, priorIds: string[]) {
   const method = analysis.method, requested = requestedStructureKinds(message, method), profile = drawingSchool(method), notices: string[] = [];
-  if(analysis.observation && analysis.observation.closed.bars<50) {
+  if(!analysis.methodStudy && analysis.observation && analysis.observation.closed.bars<50) {
     const notices=['连续已收盘样本不足50根，仅保留局部行情观察；本轮未扫描或生成流派结构，已有图层不代表重新确认。'];
     return {structures:[] as ChartStructure[],drawing:{id:'coink-school-v1' as const,name:'Coink 局部行情观察',description:notices[0],school:method,maxDrawings:0,recommendedIds:[] as string[],notices},notices,preserveExisting:true};
   }
   let structures: ChartStructure[], selected: ChartStructure[], maxDrawings = requested.length ? 10 : 6;
   let preserveExisting = false;
   let specification: Pick<NonNullable<ChartState['drawingMethod']>, 'id' | 'name' | 'description'>;
-  if (method === '缠论') {
+  if (analysis.methodStudy) {
+    const study = analysis.methodStudy;
+    structures = study.levels.map(level => {
+      const id = createHash('sha256').update(JSON.stringify([study.method,study.window,level])).digest('hex').slice(0,18);
+      return { id, kind:'method-pattern' as const, type:'horizontal' as const, label:level.label,
+        points:[{time:level.time,price:level.price}],color:'#3da998',status:'tentative' as const,
+        score:0,confirmedAt:market.updatedAt,evidenceIds:[`structure:${id}:0`],explanation:study.evidence.join('；') };
+    });
+    selected=structures.slice(-maxDrawings);
+    preserveExisting=!selected.length;
+    notices.push(...study.limitations);
+    if(!selected.length) notices.push(`${method}未产生可核对的价格水平，不增加通用图形。`);
+    specification={id:'coink-school-v1',name:`CoinK ${method}`,description:profile.hint};
+  } else if (method === '缠论') {
     const chan = analyzeChan(market);
     if (!requested.length && chan.segments.length) maxDrawings = 8;
     structures = chan.structures;

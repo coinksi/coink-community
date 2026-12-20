@@ -1,0 +1,49 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { researchMethod } from '../../server/research-methods.ts';
+import { valueArea } from '../../server/profile-methods.ts';
+import { summarizeChartTrades } from '../../shared/order-flow-sample.ts';
+import { computeIndicators } from '../../shared/indicators.ts';
+import type {MarketData} from '../../shared/types.ts';
+
+function fixture(): MarketData {
+  const start=1735689600;
+  const candles=Array.from({length:96},(_,i)=>{
+    const price=i<72?100:115;
+    return {time:start+i*3600,open:price,high:price+2,low:price-1,close:price+1,volume:1};
+  });
+  return {symbol:'BTCUSDT',source:'binance',isDemo:false,interval:'1h',updatedAt:start+96*3600,
+    ticker:{price:116,high:117,low:99,volume:96,change:15},indicators:computeIndicators(candles),candles};
+}
+
+test('TPO compares aligned periods; an open candle cannot change acceptance',()=>{
+  const market=fixture();
+  const initial=researchMethod(market,'拍卖市场理论');
+  assert.equal(initial.values.state,'上方接受候选');
+  assert.equal(initial.values.migration,'上移');
+  market.candles.push({time:market.updatedAt,open:120,high:500,low:10,close:15,volume:100});
+  assert.deepEqual(researchMethod(market,'拍卖市场理论'),initial);
+  market.candles.splice(-21,1);
+  assert.equal(researchMethod(market,'市场轮廓').status,'unavailable');
+});
+test('value area includes both equal neighbors; volume never inferred from OHLC',()=>{
+  assert.deepEqual(valueArea([2,3,2],1,1),{val:1,vah:4,poc:2.5,total:7,covered:1});
+  const m=fixture(),ms=m.updatedAt*1000;
+  assert.equal(researchMethod(m,'成交量分布').status,'unavailable');
+  m.orderFlow=summarizeChartTrades([101,102,103].map((price,i)=>({price,quantity:i===2?8:1,timeMs:ms-1000+i,id:String(i+1),side:'buy'})),m.symbol,'BTC','binance',ms,ms);
+  const v=researchMethod(m,'成交量分布');
+  assert.equal(v.values.total,10);
+  assert.ok(Number(v.values.poc)>102.9);
+  m.symbol='ETHUSDT';
+  assert.equal(researchMethod(m,'成交量分布').status,'unavailable');
+});
+test('AVWAP uses exact anchor, HLC3 and actual volume; zero weighting remains unknown',()=>{
+  const m=fixture(),last=m.candles.at(-1)!;
+  last.volume=3; last.close=112; last.low=111;
+  const anchorTime=m.candles.at(-2)!.time;
+  assert.equal(researchMethod(m,'锚定VWAP',{anchorTime}).values.avwap,((117+114+116)/3+117+111+112)/4);
+  assert.equal(researchMethod(m,'锚定VWAP',{anchorTime:anchorTime+1}).status,'unavailable');
+  last.volume=0;
+  assert.equal(researchMethod(m,'锚定VWAP',{anchorTime:last.time}).status,'unavailable');
+  assert.equal(researchMethod(fixture(),'波动率与市场状态').values.currentPct,0);
+});

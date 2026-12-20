@@ -3,6 +3,8 @@ import { METHODS } from '../../server/engine.ts';
 import { RESEARCH_ROUTES } from '../../server/research-api.ts';
 import { researchResponseComponentNames, researchResponseJsonSchemas } from '../../shared/research-response.ts';
 import { DEVELOPER_REQUEST_POLICY } from '../../shared/developer-request.ts';
+import { methodInputSchema, researchRequirements } from '../../shared/research-methods.ts';
+import { z } from 'zod';
 
 /** Generated from the same supported markets and route list as the running service. */
 export function researchOpenApi(edition: 'community' | 'commercial', paymentsEnabled = false, marketEnabled = edition === 'community') {
@@ -38,6 +40,13 @@ export function researchOpenApi(edition: 'community' | 'commercial', paymentsEna
     if(route.method==='GET') operation.parameters=Object.entries(properties).map(([name,schema])=>({name,in:'query',required:false,schema}));
     else operation.requestBody={required:true,content:{'application/json':{schema:{type:'object',additionalProperties:false,properties:{...properties,message:{type:'string',maxLength:8000,default:'分析当前市场结构并画出有依据的关键位',description:'提问明确要求的交易对和周期必须与 symbol、interval 一致；冲突返回 400 research_target_mismatch，未读取行情或运行模型。'}}}}}};
     paths[route.path]={[route.method.toLowerCase()]:operation};
+    if (route.kind==='evidence'||route.kind==='analysis') {
+      operation['x-coink-method-requirements']=researchRequirements;
+      const schema=z.toJSONSchema(methodInputSchema,{io:'input'});
+      if(route.kind==='evidence') (operation.parameters as unknown[]).push({name:'studyInput',in:'query',required:false,content:{'application/json':{schema}}});
+      else (operation.requestBody as any).content['application/json'].schema.properties.studyInput=schema;
+      operation.description=String(operation.description)+' 方法证据见 data.analysis.methodStudy；额外样本须与主快照对齐。缺少必要样本时规则结果标 unavailable，模型分析返回 503 method_evidence_unavailable。';
+    }
     if (marketEnabled && route.kind === 'evidence') operation.description += ' 订单流见 data.analysis.orderFlow。主动成交缺失时查看 warnings 和 status，未知值不等于零。';
     if (marketEnabled && route.kind === 'analysis') responses['503'].description += ' 订单流缺少有效主动成交、滞后逾 30 秒或样本断档，返回 order_flow_unavailable，未调用模型。';
     if(route.kind==='analysis'){

@@ -11,6 +11,13 @@ const englishMethodNames: Readonly<Record<string, string>> = {
   '裸K分析': 'Price Action',
   '道氏理论': 'Dow Theory',
   '江恩理论': 'Gann Theory',
+  '拍卖市场理论': 'Auction Market Theory',
+  '市场轮廓': 'Market Profile · TPO',
+  '成交量分布': 'Volume Profile',
+  '锚定VWAP': 'Anchored VWAP',
+  '合约持仓与杠杆结构': 'Open Interest and Leverage',
+  '现货与永续基差': 'Spot–Perpetual Basis',
+  '波动率与市场状态': 'Volatility Regime',
 };
 
 export function analysisMethodLabel(method: string, text: ReturnType<typeof useText>): string {
