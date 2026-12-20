@@ -50,5 +50,33 @@ export function externalStudy(market:MarketData,bars:Candle[],result:MethodStudy
     result.status=others.length?'available':'partial';
     return result;
   }
+  if(result.method==='期权波动率与偏度') {
+    const options=data.options,cutoff=market.updatedAt*1000;
+    if(!options || options.base.toUpperCase()!==identity.base) return fail('缺少同标的、同一到期日的期权样本。');
+    const {observedAtMs,expiryMs,points,source}=options;
+    if (observedAtMs>cutoff || cutoff-observedAtMs>86400000 || expiryMs<=cutoff)
+      return fail('快照晚于研究时点、已超过 24 小时或合约已到期。');
+    const seen=new Set<string>();
+    for (const p of points) {
+      const id=`${p.type}:${p.strike}`;
+      if(seen.has(id) || (p.type==='call'?p.delta<=0:p.delta>=0))return fail('同到期同类型行权价重复，或 Delta 符号与期权类型冲突。');
+      seen.add(id);
+    }
+    const nearest=(target:number,range:number)=>points.filter(p=>Math.abs(p.delta-target)<=range+1e-10)
+      .sort((a,b)=>Math.abs(a.delta-target)-Math.abs(b.delta-target)||a.strike-b.strike)[0];
+    const call=nearest(.25,.05),put=nearest(-.25,.05);
+    if (!call || !put || call.strike<=put.strike) return fail('需要可核对的近 25Δ 看涨和看跌报价，且看涨行权价高于看跌行权价。');
+    const atmCall=nearest(.5,.1),atmPut=nearest(-.5,.1);
+    const rrPp=(call.iv-put.iv)*100;
+    result.window.from=result.window.to=observedAtMs/1000;
+    result.values={source,observedAtMs,expiryMs,callIv:call.iv,putIv:put.iv,callDelta:call.delta,putDelta:put.delta,
+      callStrike:call.strike,putStrike:put.strike,riskReversalPp:rrPp,near50CallIv:atmCall?.iv??null,near50PutIv:atmPut?.iv??null};
+    result.evidence.push(`${source} · ${new Date(observedAtMs).toISOString()} 快照 · ${new Date(expiryMs).toISOString()} 到期。`,
+      `近 25Δ 风险逆转（看涨 IV − 看跌 IV）${fmt(rrPp)} 个波动率百分点。`);
+    for(const p of [call,put,atmCall,atmPut]) if(p)result.evidence.push(`${p.type} ${p.strike} · Δ ${p.delta} · IV ${fmt(p.iv*100)}%。`);
+    result.limitations.push('按绝对 Delta 距离就近选取报价，25Δ 容差 0.05、50Δ 容差 0.10，不插值；近 50Δ 不等于严格平值。单一期限偏度不代表未来方向或整个期限结构。');
+    result.status='available';
+    return result;
+  }
   return fail('此方法未接入。');
 }

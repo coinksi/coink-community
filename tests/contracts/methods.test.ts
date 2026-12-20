@@ -71,3 +71,13 @@ test('comparison validates the full aligned sample and distinguishes partial evi
   assert.equal(researchMethod(m,method,{benchmark,peers:[peer]}).status,'unavailable');
   assert.equal(researchMethod(m,method,{benchmark:sample('BTC/USDT',1)}).status,'unavailable');
 });
+test('option skew uses signed matched delta and refuses duplicated or expired points',()=>{
+  const m=fixture(),method='期权波动率与偏度',t=m.updatedAt*1000;
+  const options={source:'fixture',base:'BTC',observedAtMs:t,expiryMs:t+86400000,points:[
+    {type:'call' as const,strike:125,delta:.26,iv:.55},{type:'put' as const,strike:99,delta:-.24,iv:.62}]};
+  assert.ok(Math.abs(Number(researchMethod(m,method,{options}).values.riskReversalPp)+7)<1e-8);
+  assert.equal(researchMethod(m,method,{options:{...options,expiryMs:t}}).status,'unavailable');
+  assert.equal(researchMethod(m,method,{options:{...options,observedAtMs:t+1}}).status,'unavailable');
+  options.points.push(options.points[0]);
+  assert.equal(researchMethod(m,method,{options}).status,'unavailable');
+});

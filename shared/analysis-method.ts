@@ -28,6 +28,7 @@ const aliases: [AnalysisMethod, RegExp][] = [
   ['一目均衡表', /一目均衡表?|\bichimoku(?: cloud)?\b/gi],
   ['海龟与唐奇安', /海龟(?:与唐奇安|交易法则)?|唐奇安(?:通道)?|\b(?:turtle trading|donchian(?: channels?)?)\b/gi],
   ['相对强弱与板块轮动', /相对强弱与板块轮动|板块轮动|\bsector rotation\b/gi],
+  ['期权波动率与偏度', /期权波动率与偏度|期权偏度|\b(?:options? skew|volatility skew)\b/gi],
 ];
 
 /** Used only to recognize a saved drawing's noun phrase. The original message
