@@ -306,8 +306,13 @@ export function dataMarket(
     if(!localOK(req))return [];
     const who=ownerId(scope);
     const grants=new Set(db(d=>d.prepare('SELECT provider FROM coink_source_consent WHERE owner=?').all(who).map(r=>r.provider)));
-    return settings(req,who).filter(a=>a.method==='api' && a.ai && (a.status==='ready' || a.status==='key'))
-      .map(({source,id,title,fields,required,status})=>({source,id,title,fields,required,access:status==='key'?'configure':grants.has(source)?'authorized':'ask'}));
+    // Discovery may propose a manual review of visible metadata. It never grants result access.
+    const propose=filterFor(req,'proposal');
+    const reviewable=community?new Set<string>():new Set(db(d=>config(d,who).filter(row=>row.enabled&&row.allowAI).map(row=>row.source)));
+    return settings(req,who).filter(a=>a.method==='api' && (a.status==='ready'||a.status==='key') &&
+      (a.ai || (reviewable.has(a.source)&&propose(a.id))))
+      .map(({source,id,title,fields,required,status,ai})=>({source,id,title,fields,required,
+        access:status==='key'?'configure':ai&&grants.has(source)?'authorized':'ask'}));
   };
   function hasConsent(who: string, source: string) {
     return db(
