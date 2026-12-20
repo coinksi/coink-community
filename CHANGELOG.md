@@ -4,6 +4,11 @@
 
 Establish independent workspaces, local adapters, shared contracts and GitHub Flow checks.
 
+- Recover pending orders using finalized Base records and retrieve supplier results without a new signature.
+- Migrate orders, local models and recorder data; export/import browser research separately.
+- Restore public REST/MCP markets, consent-based AI data requests, model catalog and onboarding.
+- Add event links, persistent news bookmarks, historical searches, saved price alerts and optional BTC recording.
+
 ## 1.8.3
 
 - Sort important news by importance or publication time and remember the selection locally. Show offline, paused and stale feeds separately.

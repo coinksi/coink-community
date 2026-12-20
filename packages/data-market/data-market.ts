@@ -224,6 +224,7 @@ export function dataMarket(
     const d = openDatabase(dbPath);
     try {
       d.exec(`CREATE TABLE IF NOT EXISTS coink_source_daily(provider TEXT,day INTEGER,total INTEGER,PRIMARY KEY(provider,day));
+    CREATE TABLE IF NOT EXISTS coink_query_params(owner TEXT,route TEXT,at INTEGER,params TEXT,PRIMARY KEY(owner,route,at));
     CREATE TABLE IF NOT EXISTS coink_query_log(owner TEXT,route TEXT,at INTEGER,status TEXT,ms INTEGER);
     CREATE INDEX IF NOT EXISTS query_by_owner ON coink_query_log(owner,at);
     CREATE TABLE IF NOT EXISTS coink_source_consent(owner TEXT,provider TEXT,PRIMARY KEY(owner,provider));
@@ -356,7 +357,7 @@ export function dataMarket(
           .run(a.source, Math.floor(now / 86400000), c.daily);
         if (!used.changes) {
           status = 'quota';
-          throw Error('平台每日额度已耗尽 / Daily limit reached');
+          throw Error('今日数据源额度已耗尽 / Daily limit reached');
         }
       });
       const r = await fetch(target.url, {
@@ -401,9 +402,10 @@ export function dataMarket(
       return out;
     } finally {
       running.delete(key);
-      db((d) =>
-        d.prepare('INSERT INTO coink_query_log VALUES(?,?,?,?,?)').run(who, id, now, status, Date.now() - now),
-      );
+      db(d=>databaseTransaction(d,()=>{
+        d.prepare('INSERT INTO coink_query_log VALUES(?,?,?,?,?)').run(who,id,now,status,Date.now()-now);
+        if(community)d.prepare('INSERT OR REPLACE INTO coink_query_params VALUES(?,?,?,?)').run(who,id,now,JSON.stringify(params));
+      }));
     }
   }
   async function research(
@@ -596,7 +598,7 @@ export function dataMarket(
         admin: admin(req),
         queries: db((d) =>
           d
-            .prepare('SELECT route,at,status FROM coink_query_log WHERE owner=? ORDER BY at DESC LIMIT 100')
+            .prepare('SELECT route,at,status,params FROM coink_query_log LEFT JOIN coink_query_params USING(owner,route,at) WHERE owner=? ORDER BY at DESC LIMIT 100')
             .all(ownerId(owner())),
         ),
         orders: db((d) =>

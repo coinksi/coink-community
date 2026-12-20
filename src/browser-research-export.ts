@@ -1,11 +1,11 @@
-import {ownKey} from '../third-party/liquidity-mapper-fast/src/app/backup';
+import {backedKey} from '../third-party/liquidity-mapper-fast/src/app/backup';
 import { coinkStorageKeys, readCoinkItem, scopedStorageKey } from './storage';
 
 const exactKeys = new Set(['coink:research-favorites-171','news17','news17.saved.v1','news.sort','market17:saved','coink:market-favorites', 'coink:chart-settings:v1', 'coink:chart-layout', 'coink:multi-chart:v1']);
 const prefixes = ['coink:price-watch:v1:','haolo-market-drawings:', 'coink:gann:v1:'];
 function allowed(key:string){
   const chart='coink-map:community:';
-  if(scopedStorageKey('')==='' && key.startsWith(chart))return ownKey(key.slice(chart.length));
+  if(scopedStorageKey('')==='' && key.startsWith(chart))return backedKey(key.slice(chart.length));
   return exactKeys.has(key)||prefixes.some(prefix=>key.startsWith(prefix));
 }
 type ReadableStorage = Pick<Storage, 'length' | 'key' | 'getItem'>;

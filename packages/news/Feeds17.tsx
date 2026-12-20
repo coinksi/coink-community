@@ -121,6 +121,7 @@ export default function Feeds17(props: Controls) {
           <EventView
             key={story}
             id={story}
+            saved={saved[story]?.story}
             admin={false}
             version={version}
             retry={() => retry((v) => v + 1)}

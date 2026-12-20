@@ -12,7 +12,7 @@ import {Store} from '../server/store.ts';
 import {mountLocalModels} from '../server/local-models.ts';
 import {keys,finance} from '../server/providers17.ts';
 import {quoteTarget} from '../shared/providers17.ts';
-import {reserveOrder,prepareRecovery,blocked,resultLocation} from '../packages/data-market/recovery.ts';
+import {reconcile,reserveOrder,prepareRecovery,blocked,resultLocation} from '../packages/data-market/recovery.ts';
 import {generateRecoveryKey,createLocalBackup,verifyLocalBackup,restoreLocalBackup} from '../server/local-recovery.ts';
 import {API_CONTRACT_HEADER,API_CONTRACT_VERSION} from '../shared/api-contract.ts';
 for(const key of Object.keys(process.env))if(key.startsWith('COINK_'))delete process.env[key];
@@ -51,6 +51,13 @@ await withMarket(moved,async(api,store)=>{
   await api('data-market/consent',{source:'CoinAnk',enabled:true});
   assert.equal((await coin()).consent,true);
   store.data.settings={...store.data.settings,provider:'openai-compatible',model:'example',baseUrl:'https://example.invalid/v1',apiKey:sampleKey};store.save();
+  globalThis.fetch=async()=>Response.json({success:true,data:[{volume:12}]});
+  try{
+    await api('data-market/verify',{source:'CoinAnk'});
+    const history=await api('data-market/history');
+    assert.equal(JSON.parse(history.queries[0].params).symbol,'BTCUSDT');
+    assert(!JSON.stringify(history).includes(sampleKey));
+  }finally{globalThis.fetch=realFetch}
   const catalog=await api('settings/catalog',{action:'add',model:'example-two'});
   assert.equal(catalog.items.length,1);assert(!JSON.stringify(catalog).includes(sampleKey));
   assert((await api('study/models')).models.some(m=>m.model==='example-two'));
@@ -63,6 +70,23 @@ await withMarket(moved,async(api,store)=>{
   d.prepare('UPDATE coink_order_context SET resultUrl=? WHERE id=?').run(resultLocation(route,'{}','/orders/result'),id);d.close();
   await api('data-market/quote',{path:route,params:{}},409);
 });
+// Offline JSON-RPC replay: time alone is not proof of nonpayment.
+let finalized=99,used=false;
+const pending={payer:'0x'+'1'.repeat(40),authorization:'0x'+'2'.repeat(64),expires:100};
+globalThis.fetch=async (_url,init)=>{
+  const req=JSON.parse(init.body);
+  const result=req.method==='eth_chainId'?'0x2105':req.method==='eth_getBlockByNumber'?
+    {number:'0x45',timestamp:'0x'+finalized.toString(16),transactions:[]}:
+    req.method==='eth_call'?'0x'+(used?'1':'0').padStart(64,'0'):undefined;
+  assert.notEqual(result,undefined);
+  if(req.method==='eth_call')assert.equal(req.params[1],'0x45');
+  return Response.json({jsonrpc:'2.0',id:req.id,result});
+};
+try{
+  assert.equal(await reconcile(pending),undefined);
+  finalized=101;used=true;assert.equal(await reconcile(pending),undefined);
+  used=false;assert.equal(await reconcile(pending),'expired');
+}finally{globalThis.fetch=realFetch}
 const recorder=join(moved,'btc-history');mkdirSync(recorder);
 for(const name of ['history','depth-v2','long-short']){const d=new DatabaseSync(join(recorder,name+'.sqlite'));d.exec('CREATE TABLE events(id INTEGER)');d.close()}
 await generateRecoveryKey(keyFile);await createLocalBackup({communityMigration:true,dataDir:moved,outputDir:backupDir,keyFile});

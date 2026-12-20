@@ -203,7 +203,7 @@ type Account = {
   admin: boolean;
   allowed: boolean;
   orders: Order[];
-  queries?: { route: string; at: number; status: string }[];
+  queries?: { route: string; at: number; status: string; params?:string }[];
 };
 type Saved = Record<string, Params>;
 const post = (path: string, body: unknown) => api(path, { method: 'POST', body: JSON.stringify(body) });
@@ -929,7 +929,7 @@ export default function DataMarket({
               'Personal plan first. Remove your key to return to eligible platform access.',
             )}
           </p>
-          {__COINK_BUILD_EDITION__==='community' && cfg.some(c=>!c.writable) && <p role="status">{cfg.some(c=>c.storageError)?t('无法读取旧密钥。请恢复原加密密钥，不要重新生成。','Restore your previous encryption key.'):t('首次配置：在安装目录执行以下命令，然后重启。','Run in the installation folder, then restart.')} <code>node scripts/configure-storage.mjs</code> <a href="/guide.html#keys" target="_blank" rel="noreferrer">{t('配置步骤','Setup')}</a></p>}
+          {__COINK_BUILD_EDITION__==='community' && cfg.some(c=>!c.writable) && <p role="status">{cfg.some(c=>c.storageError)?t('无法读取旧密钥。请恢复原加密密钥，不要重新生成。','Restore your previous encryption key.'):t('首次配置：在安装目录执行以下命令，然后重启。','Run in the installation folder, then restart.')} {!cfg.some(c=>c.storageError)&&<code>node scripts/configure-storage.mjs</code>} <a href="/guide.html#keys" target="_blank" rel="noreferrer">{t('配置步骤','Setup')}</a></p>}
           <div className="source-line legend"><span>{t('数据源','Source')}</span><span>{t('当前套餐','Plan')}</span><span>{t('AI 使用','AI access')}</span><span>{t('操作','Action')}</span></div>
           {cfg.map((c) => (
             <section key={c.source}>
@@ -1019,11 +1019,13 @@ export default function DataMarket({
                   reset();
                   find(o.route);
                   showRow(o.route);
+                  if(o.params)patch(o.route,{params:JSON.parse(o.params),previous:true,quote:undefined});
                 }}
               >
                 {catalog.find((a) => a.id === o.route)?.title || o.route}
               </button>{' '}
               <small>{catalog.find(a=>a.id===o.route)?.source}</small><span>{stateName(o.status)}</span>
+              {o.params&&<small style={{overflowWrap:"anywhere"}}>{o.params}</small>}
             </p>
           ))}
           {account?.orders.map(o=><OrderDetails key={o.id} order={o} route={catalog.find(a=>a.id===o.route)} label={stateName(o.state)}
