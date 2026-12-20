@@ -1,7 +1,13 @@
+import {ownKey} from '../third-party/liquidity-mapper-fast/src/app/backup';
 import { coinkStorageKeys, readCoinkItem, scopedStorageKey } from './storage';
 
-const exactKeys = new Set(['coink:market-favorites', 'coink:chart-settings:v1', 'coink:chart-layout', 'coink:multi-chart:v1']);
-const prefixes = ['haolo-market-drawings:', 'coink:gann:v1:'];
+const exactKeys = new Set(['coink:research-favorites-171','news17','news17.saved.v1','news.sort','market17:saved','coink:market-favorites', 'coink:chart-settings:v1', 'coink:chart-layout', 'coink:multi-chart:v1']);
+const prefixes = ['coink:price-watch:v1:','haolo-market-drawings:', 'coink:gann:v1:'];
+function allowed(key:string){
+  const chart='coink-map:community:';
+  if(scopedStorageKey('')==='' && key.startsWith(chart))return ownKey(key.slice(chart.length));
+  return exactKeys.has(key)||prefixes.some(prefix=>key.startsWith(prefix));
+}
 type ReadableStorage = Pick<Storage, 'length' | 'key' | 'getItem'>;
 
 /** Explicit research allowlist. Never export tokens, recovery requests, or another account. */
@@ -12,7 +18,7 @@ export function collectBrowserResearch(storage: ReadableStorage = window.localSt
   for (const full of coinkStorageKeys(storage)) {
     if (!full.startsWith(scopePrefix)) continue;
     const key = full.slice(scopePrefix.length);
-    if (!exactKeys.has(key) && !prefixes.some(prefix => key.startsWith(prefix))) continue;
+    if (!allowed(key)) continue;
     const raw = readCoinkItem(storage, full);
     if (raw === null) throw new Error('浏览器资料在导出时发生变化，请重新导出。');
     bytes += new TextEncoder().encode(raw).byteLength;
@@ -24,5 +30,40 @@ export function collectBrowserResearch(storage: ReadableStorage = window.localSt
   return { product: 'Coink', schema: 1, kind: 'browser-research' as const, exportedAt: Math.floor(Date.now()/1000), items,
     boundaries: { includes: 'Current account favorites, manual drawing records, chart preferences and Gann settings saved in this browser.',
       excludes: 'Login/session information, API credentials, pending requests, unsaved drafts, other accounts and server research.',
-      restore: 'Export only. Legacy drawings without market-source identity remain unverified and must not be silently applied to a new source.' } };
+      restore: 'Community: import using Settings > Privacy and data. Never apply unverified legacy drawings to another market.' } };
+}
+
+export async function restoreBrowserResearch(text:string, confirm:(count:number)=>boolean) {
+  if(scopedStorageKey('')!=='' || __COINK_BUILD_EDITION__!=='community')throw Error('Local import only');
+  const {payload,digest}=JSON.parse(text);
+  const encoded=new TextEncoder().encode(JSON.stringify(payload));
+  const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',encoded)),x=>x.toString(16).padStart(2,'0')).join('');
+  if(digest?.algorithm!=='sha256'||digest.value!==hash||payload.product!=='Coink'||payload.kind!=='browser-research'||payload.schema!==1||!Array.isArray(payload.items)||!payload.items.length)throw Error('Invalid browser archive');
+  const values=new Map<string,string>();
+  for(const {key,raw} of payload.items){
+    if(typeof key!=='string'||typeof raw!=='string'||!allowed(key)||values.has(key))throw Error('Invalid browser data');
+    values.set(key,raw);
+  }
+  if(!confirm(values.size))return 0;
+  // Apply before the chart mounts, so the old frame cannot overwrite the imported layout on unload.
+  sessionStorage.setItem('coink:migration:stage',JSON.stringify([...values]));
+  return values.size;
+}
+export function applyStagedImport(){
+  if(__COINK_BUILD_EDITION__!=='community'||scopedStorageKey('')!=='')return;
+  const stage='coink:migration:stage';
+  let raw; try{raw=sessionStorage.getItem(stage)}catch{return}
+  if(!raw)return;
+  sessionStorage.removeItem(stage);
+  const before=new Map<string,string|null>();
+  try{
+    for(const [key,value] of JSON.parse(raw)){
+      if(typeof key!=='string'||typeof value!=='string'||!allowed(key)||before.has(key))throw Error();
+      before.set(key,localStorage.getItem(key));localStorage.setItem(key,value);
+    }
+  }catch{
+    for(const key of before.keys()) localStorage.removeItem(key);
+    for(const [key,value] of before) if(value!==null)localStorage.setItem(key,value);
+    throw Error('Restore failed');
+  }
 }
