@@ -1198,7 +1198,7 @@ export default function App() {
                               >
                                 {t('跨所对比', 'Compare venues')}
                               </button>
-                              <PriceWatch key={frame?.id} frame={frame} toast={toast} />
+                              <PriceWatch key={frame?.id} active={desk.active('chart')} frame={frame} toast={toast} />
                               <button onClick={() => setModal({ kind: 'simulate' })}>
                                 {t('浏览器回测', 'Backtest')}
                               </button>
