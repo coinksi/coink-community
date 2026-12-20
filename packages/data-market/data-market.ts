@@ -306,7 +306,7 @@ export function dataMarket(
     if(!localOK(req))return [];
     const who=ownerId(scope);
     const grants=new Set(db(d=>d.prepare('SELECT provider FROM coink_source_consent WHERE owner=?').all(who).map(r=>r.provider)));
-    return settings(req,who).filter(a=>a.method==='api' && a.ai && (a.status==='ready' || (community&&a.status==='key')) && (community||grants.has(a.source)))
+    return settings(req,who).filter(a=>a.method==='api' && a.ai && (a.status==='ready' || a.status==='key'))
       .map(({source,id,title,fields,required,status})=>({source,id,title,fields,required,access:status==='key'?'configure':grants.has(source)?'authorized':'ask'}));
   };
   function hasConsent(who: string, source: string) {
@@ -404,7 +404,7 @@ export function dataMarket(
       running.delete(key);
       db(d=>databaseTransaction(d,()=>{
         d.prepare('INSERT INTO coink_query_log VALUES(?,?,?,?,?)').run(who,id,now,status,Date.now()-now);
-        if(community)d.prepare('INSERT OR REPLACE INTO coink_query_params VALUES(?,?,?,?)').run(who,id,now,JSON.stringify(params));
+        d.prepare('INSERT OR REPLACE INTO coink_query_params VALUES(?,?,?,?)').run(who,id,now,JSON.stringify(params));
       }));
     }
   }
@@ -492,9 +492,12 @@ export function dataMarket(
   }
   const recent = new Map<string,{until:number; json:unknown}>();
   function finish(who:string,id:string,json:unknown,save:boolean) {
+    const serialized=save?JSON.stringify(json):'';
+    // Leave headroom for the rest of the order on stores with a 2 MiB row limit.
+    if(!community && Buffer.byteLength(serialized)>1500000)save=false;
     db(d=>databaseTransaction(d,()=>{
       if(!d.prepare("UPDATE coink_orders SET state='confirmed' WHERE id=? AND owner=? AND state='paid_no_data'").run(id,who).changes)throw Error('Order changed');
-      if(save)d.prepare('UPDATE coink_order_context SET result=? WHERE id=?').run(JSON.stringify(json),id);
+      if(save)d.prepare('UPDATE coink_order_context SET result=? WHERE id=?').run(serialized,id);
     }));
     for (const [key,item] of recent) if(item.until<=Date.now())recent.delete(key);
     if(!save&&recent.size<10)recent.set(id,{until:Date.now()+600000,json});
@@ -529,7 +532,8 @@ export function dataMarket(
           .filter((c) => ['CoinAnk','CryptoQuant','SiftingIO'].includes(c.source)&&(!(process.env.COINK_PRIVATE_SOURCES??'').split(',').includes(c.source)||finance.some(r=>r.source===c.source&&(!allowed||allowed(req,'market',r.id)))))
           .map((c) => {
             const offers=settings(req,ownerId(owner())).filter(r=>r.source===c.source&&r.method==='api');
-            const last=db(d=>d.prepare('SELECT status FROM coink_query_log WHERE owner=? AND route IN ('+offers.map(()=>'?').join(',')+') ORDER BY at DESC LIMIT 1').get(ownerId(owner()),...offers.map(r=>r.id)));
+            const routes=new Set(offers.map(r=>r.id));
+            const last=db(d=>d.prepare('SELECT route,status,MAX(at) AS stamp FROM coink_query_log WHERE owner=? GROUP BY route ORDER BY stamp DESC').all(ownerId(owner())).find(r=>routes.has(String(r.route))));
             return {...c,consent:hasConsent(ownerId(owner()),c.source),aiCount:offers.filter(r=>r.ai&&r.status==='ready').length,last:last?.status};
           }),
       }),
@@ -642,7 +646,11 @@ export function dataMarket(
         });
         assertRequestAccess();
         if(!permitted(req,row.route))return void res.sendStatus(403);
-        if(row.state==='paid_no_data')finish(who,id,json,!!canSave&&capability(req,row.route,who).save);
+        if(row.state==='paid_no_data'){
+          finish(who,id,json,!!canSave&&capability(req,row.route,who).save);
+          // Re-check downstream permissions separately; denial cannot invalidate delivery to the buyer.
+          try { app.locals.afterMarketRecovery?.(req,id,projectMarketData(json)); } catch { /* No external delivery. */ }
+        }
         res.json({state:'confirmed',json});
       }catch{res.status(503).json({error:'核对或补取暂未成功。原订单已保留，未发起付款。 / No new payment. Try checking later.'})}
       finally{running.delete(id)}

@@ -54,10 +54,10 @@ export function researchInput(kind: ResearchKind, input: unknown) {
 export function publicModelSettings(): Settings {
   return { provider: 'openai-compatible', baseUrl: coinkEnv(process.env, 'COINK_MODEL_BASE_URL') ?? '', model: coinkEnv(process.env, 'COINK_MODEL_ID') ?? '', apiKey: coinkEnv(process.env, 'COINK_MODEL_API_KEY') ?? '', accountBalance: 1, riskPercent: 1, theme: 'light' };
 }
-export function researchCatalog(edition: 'community' | 'commercial', payment: unknown = null, analysisConfigured = false) {
+export function researchCatalog(edition: 'community' | 'commercial', payment: unknown = null, analysisConfigured = false, marketEnabled = edition === 'community') {
   return { schemaVersion: '1.0', product: 'Coink', edition, symbols: SYMBOLS, intervals: INTERVALS, methods: METHODS,
     endpoints: RESEARCH_ROUTES, scopes: API_SCOPES, mcp: { path: '/api/v1/mcp', transport: 'streamable-http', tools: ['coink_market', 'coink_derivatives', 'coink_evidence', 'coink_analysis'], auth: edition === 'commercial' ? 'bearer' : 'loopback' },
-    marketCatalog: null, marketAvailability: edition === 'community'
+    marketCatalog: null, marketAvailability: marketEnabled
       ? { status: 'enabled', sources: { spot: ['binance'], derivatives: ['binance', 'okx'] }, browserChart: true }
       : { status: 'unavailable', code: 'server_market_disabled', browserChart: true },
     personalData: { mode: 'public-only', savedMemory: false, chatHistory: false, accountBudget: false, privatePositions: false, notice: 'API 与 MCP 只研究公共市场；密钥归属用于鉴权计量，不授权读取个人记忆。个人资料范围参数不受支持并会在执行前拒绝。' },
@@ -65,7 +65,7 @@ export function researchCatalog(edition: 'community' | 'commercial', payment: un
     payment, analysisConfigured,
     analysisRequests: edition==='commercial'?{...DEVELOPER_REQUEST_POLICY,requiredInput:'requestId (UUID)',statusPath:'/api/v1/analysis-requests/{requestId}',conflictStatus:409,removedStatus:410,afterReceiptExpiry:'same ID may execute again; always generate a new UUID for a new task',quotaMeaning:'one admission, including failed/uncertain execution; replay and rejected admission do not add usage'}:null,
     limits: { maxCandles: 500, requestPerMinute: edition === 'commercial' ? 60 : null, aiPerKeyPerDay: edition === 'commercial' ? 20 : null },
-    unavailable: [...(edition === 'commercial' ? ['新的服务端行情及研究请求'] : []), '跨交易所清算热力图', '交易所私人账户数据', '下单与资金操作'],
+    unavailable: [...(!marketEnabled ? ['新的服务端行情及研究请求'] : []), '跨交易所清算热力图', '交易所私人账户数据', '下单与资金操作'],
   };
 }
 export type ResearchService = ReturnType<typeof createResearchService>;
