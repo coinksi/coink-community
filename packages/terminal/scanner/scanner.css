@@ -1,0 +1,51 @@
+.app .modal > .market-scanner {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 10px;
+  padding: 12px 18px 18px;
+  max-height: calc(88dvh - 64px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  color: var(--text-body);
+  font-size: 13px;
+  line-height: 1.55;
+  font-variant-numeric: tabular-nums;
+}
+.market-scanner :is(.scan-nav,.scan-controls,.scan-summary,.scan-rule) {display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
+.market-scanner .scan-nav {border-bottom:1px solid var(--border);gap:2px 8px}
+.market-scanner .scan-nav button:last-child {margin-left:auto}
+.market-scanner :is(button,select,input) {box-sizing:border-box;max-width:100%;min-width:0;min-height:32px;background:transparent;color:inherit;border:1px solid transparent;padding:4px 8px;border-radius:5px;font:inherit}
+.market-scanner :is(select,input) {border-color:var(--border);background:var(--surface-soft)}
+.market-scanner button {display:inline-flex;align-items:center;justify-content:center;gap:3px;cursor:pointer}
+.market-scanner button:disabled {opacity:.48;cursor:not-allowed}
+.market-scanner button:enabled:hover {background:var(--surface-soft);color:var(--text-heading)}
+.market-scanner button[aria-pressed=true] {color:var(--desk-accent,var(--green));background:var(--ui-select)}
+.market-scanner small {font-size:12px;color:var(--text-muted);overflow-wrap:anywhere}
+.market-scanner .scan-summary {gap:8px 24px}
+.market-scanner .scan-summary b {display:block;font-size:17px;font-weight:550}
+.market-scanner :is(.scan-more,.scan-controls button,.scan-rule button) {border-color:var(--border)}
+.market-scanner .scan-conditions {display:grid;gap:6px}
+.market-scanner .scan-condition {display:grid;grid-template-columns:minmax(95px,1fr) 60px minmax(60px,1fr) auto;gap:6px}
+.market-scanner .scan-editor {min-width:0;overflow-wrap:anywhere}
+.market-scanner .scan-editor summary {cursor:pointer}
+.market-scanner .scan-editor input {flex:1;font-family:monospace}
+.market-scanner .scan-scroll {min-width:0;max-height:48dvh;overflow:auto;overscroll-behavior-x:contain}
+.market-scanner table {border-collapse:separate;border-spacing:0;width:100%;white-space:nowrap;font-size:13px}
+.market-scanner :is(th,td) {text-align:right;padding:5px 8px;border-bottom:1px solid var(--border)}
+.market-scanner :is(th,td):first-child {text-align:left;padding-left:0}
+.market-scanner th {position:sticky;top:0;z-index:1;background:var(--paper,var(--surface-soft));font-weight:500;color:var(--text-muted)}
+.market-scanner td small {display:block}
+.market-scanner table button {padding:2px 4px;min-height:27px}
+.market-scanner tr:hover td {background:var(--ui-select)}
+.market-scanner .scan-rule {justify-content:space-between;border-top:1px solid var(--border);padding-top:10px;overflow-wrap:anywhere}
+.market-scanner .scan-rule small {display:block}
+.market-scanner [data-tone=up] {color:var(--green)}
+.market-scanner [data-tone=down],.market-scanner [role=alert] {color:var(--red)}
+@media(max-width:700px){
+  .app .modal > .market-scanner {padding:10px;gap:8px}
+  .market-scanner :is(button,select,input),.market-scanner table button {min-height:44px}
+  .market-scanner table button {min-width:36px}
+  .market-scanner .scan-controls input {flex:1 1 132px}
+  .market-scanner .scan-condition {grid-template-columns:minmax(80px,1fr) 50px minmax(60px,1fr) 34px;gap:4px}
+}
