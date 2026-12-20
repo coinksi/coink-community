@@ -1,3 +1,5 @@
+import {reviewStory} from '../terminal/selection-lab';
+import {storageScopeVersion as reviewScope} from '../../src/storage';
 import {useNewsUpdates} from '@coink/edition';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Bookmark, Copy, Crosshair, Pause, Play, Sparkles } from 'lucide-react';
@@ -396,7 +398,7 @@ function Column({
                   {copied === s.key ? <span role="status">{t('已复制', 'Copied')}</span> : <Copy size={15} />}
                 </button>
                 <button type="button" title={t('按当前主图市场复盘事件','Review this event on the current chart')} onClick={()=>{
-                  locate(s.time);window.dispatchEvent(new CustomEvent('coink:review-story',{detail:{title:s.title,time:s.time,source:s.source,key:s.key}}));
+                  locate(s.time);reviewStory({title:s.title,time:s.time,source:s.source,key:s.key},reviewScope());
                 }}>{t('复盘','Review')}</button>
                 <button title={t('定位图表', 'Locate')} onClick={() => locate(s.time)}>
                   <Crosshair size={14} />

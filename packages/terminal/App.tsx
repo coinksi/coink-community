@@ -391,7 +391,7 @@ export default function App() {
     if (inMarkets) retainMarket(true);
   }, [inMarkets]);
   // Keep a visited workspace alive, but do not boot the chart on a news/data deep link.
-  const needsWorkspace = guest || desk.seen.includes('chart') || desk.seen.includes('ai');
+  const needsWorkspace = guest || desk.route==='chart' || desk.seen.includes('chart') || desk.seen.includes('ai');
   const activeMap = needsWorkspace && (inMarkets || visitedMarket) && !restoringSession;
   const mapped = useMemo(
     () => (activeMap && frame && liveMarketActive ? readTerminalMarket(frame) : undefined),
@@ -820,6 +820,16 @@ export default function App() {
       recordTime ?? `${new Date(time + 28800000).toISOString().slice(5, 19).replace('T', ' ')} UTC+8`;
     toast(`${label} · ${stamp}`);
   };
+  const [newsTime,pendingNews]=useState<number>();
+  useEffect(()=>{
+    if(newsTime===undefined)return;
+    const timer=setTimeout(()=>{pendingNews(undefined);toast(t('行情尚未就绪，请重新定位。','Chart unavailable. Try locating again.'))},15000);
+    return ()=>clearTimeout(timer);
+  },[newsTime]);
+  useEffect(()=>{
+    if(newsTime===undefined||!frame?.connected||!frame.rows.length||frame.instrument!==frame.id||frame.seriesInterval!==frame.interval)return;
+    pendingNews(undefined);locateStory(newsTime);
+  },[newsTime,frame]);
   const [researchTool,openTool] = useState<'events'|'journal'>();
   const locateEvent=(asset:string,timeMs:number)=>{
     openTool(undefined);
@@ -1250,7 +1260,7 @@ export default function App() {
                   analyze={analyze}
                   locate={(time) => {
                     desk.navigate('chart');
-                    locateStory(time);
+                    pendingNews(time);
                   }}
                 />
               </Surface>

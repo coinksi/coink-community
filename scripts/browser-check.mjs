@@ -66,6 +66,7 @@ try{
     await page.keyboard.press('Escape');
     await page.locator(selector).waitFor({state:'hidden'});
   }
+  await chartMenu.locator('summary').first().click();
   await page.getByRole('button',{name:/^(选区研究|Range study)$/}).first().click();
   await page.locator('dialog.selection-lab[open]').waitFor();
   await page.keyboard.press('Escape');
@@ -86,8 +87,11 @@ try{
   const story=page.locator('article[data-story="report-17"]');
   await story.getByTitle(/^(收藏|Save)$/).click();
   await story.locator('[aria-pressed="true"]').waitFor();
+  await story.getByRole('button',{name:/^(复盘|Review)$/}).click();
+  await page.locator('dialog.selection-lab[open]').getByText(/Saved BTC headline/).first().waitFor();
+  await page.keyboard.press('Escape');
   listed=false;
-  await page.reload();
+  await go('/news');
   await page.locator('.n17 > .line17:not(.n17tabs) button[aria-pressed]').click();
   await story.getByText('Saved BTC headline').first().waitFor();
   await story.getByText(/^(详情|Details)$/).click();

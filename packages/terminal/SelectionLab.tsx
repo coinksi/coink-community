@@ -7,7 +7,7 @@ import { getScopedItem, setScopedItem, onStorageScopeChange, storageScopeVersion
 import { terminalTarget } from '../../src/feeds/terminal';
 import { directGet, feedTarget, readBars } from '../../src/feeds/mapper';
 import type { TerminalFrame } from '../../shared/terminal-feed';
-import { anchor, comparePair, eventStats, iso, newsReview, observe, pct, type LabEvent, type Note, type Range } from './selection-lab';
+import { anchor, comparePair, eventStats, iso, receiveReview, observe, pct, type LabEvent, type Note, type Range } from './selection-lab';
 import './selection.css';
 import {IntervalLab} from './IntervalLab';
 
@@ -47,15 +47,16 @@ export function SelectionLab({frame,busy,onPick,onDraft,onLocate}:Props){
       awaiting.current=false;pick(false);
       if(!data.clear&&data.focus?.market===latest.current?.id&&data.focus?.interval===latest.current?.interval)open(data.focus);
     }
-    function review(e:Event){
-      const value=(e as CustomEvent<LabEvent>).detail;
-      if(value&&Number.isFinite(value.time)&&typeof value.title==='string')open(undefined,value);
-    }
-    window.addEventListener(newsReview,review);window.addEventListener('coink:study-result',picked);
+    const unlisten=receiveReview(account.current,event=>open(undefined,event));
+    window.addEventListener('coink:study-result',picked);
     const unbind=onStorageScopeChange(()=>{account.current=storageScopeVersion();modal.current?.close();stop();freeze(undefined);list([]);link(undefined);select(undefined);write('');condition('');awaiting.current=false;pick(false)});
-    return ()=>{unbind();pending.current?.abort();window.removeEventListener(newsReview,review);window.removeEventListener('coink:study-result',picked)};
+    return ()=>{unbind();pending.current?.abort();unlisten();window.removeEventListener('coink:study-result',picked)};
   },[t]);
   useEffect(()=>{awaiting.current=false;pick(false)},[frame?.id,frame?.interval]);
+  useEffect(()=>{
+    if(!story||snapshot||!frame||!modal.current?.open||!frame.connected||frame.replay||!frame.rows.length)return;
+    freeze(frame);select(anchor(frame,3,story));
+  },[story,snapshot,frame]);
   const valid=!!snapshot&&!!selection&&snapshot.id===selection.market&&selection.interval===snapshot.interval&&snapshot.seriesInterval===snapshot.interval&&snapshot.id===snapshot.instrument&&!snapshot.replay;
   const data=valid?observe(snapshot.rows,selection,snapshot.observed):undefined;
   const reaction=valid&&story?eventStats(snapshot.rows,selection,snapshot.observed,story.time):undefined;

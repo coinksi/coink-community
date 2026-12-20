@@ -8,7 +8,19 @@ export type Observation = {start:number; end:number; open:number; close:number; 
 export type Note = {id:string; scope:Range; thesis:string; invalidation:string; evidence:Observation; created:number; event?:LabEvent; outcome:'open'|'supported'|'rejected'|'unclear'; review:string; reviewed?:number};
 export const iso = (time:number) => new Date(time).toISOString().slice(0,19).replace('T',' ');
 export const pct = (n:number) => `${n>0?'+':''}${n.toFixed(2)}%`;
-export const newsReview = 'coink:review-story';
+// A direct news entry has no chart yet. Keep only the latest click, in memory.
+let queued:{event:LabEvent,scope:number,until:number}|undefined;
+let listener:((event:LabEvent)=>void)|undefined;
+export function reviewStory(event:LabEvent,scope:number){
+  if(listener)listener(event);
+  else queued={event,scope,until:Date.now()+30000};
+}
+export function receiveReview(scope:number,fn:(event:LabEvent)=>void){
+  listener=fn;
+  const waiting=queued;queued=undefined;
+  if(waiting?.scope===scope&&waiting.until>Date.now())fn(waiting.event);
+  return ()=>{if(listener===fn)listener=undefined};
+}
 export function anchor(frame: TerminalFrame, count: number, event?:LabEvent): Range|undefined {
   const tf=chartInterval(frame.interval);
   if (!tf || !frame.observed || frame.replay || !Number.isFinite(frame.observed)) return;
