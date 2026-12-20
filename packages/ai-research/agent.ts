@@ -218,7 +218,8 @@ export async function investigate(p:Params){
  add('get_drawing_evidence','Read selected drawing rationale',{id:z.string()},q=>{if(!bound)return refuse('Chart changed');authorize();return old?.objects.find(o=>o.id===q.id)});
  add('find_structures','Detect structures by school without editing the chart',{school:z.enum(METHODS)},async(q,c)=>{const ch=await chartFor(q.school,c.signal,!!(bound&&old?.objects.length));const structures=(ch.state.structures??[]).map(({id,kind,label,points,status})=>({id,kind,label,points,status}));
    const {selection}=ch.context();
-   return {school:q.school,market:a.market,tf:a.tf,allowedIds:selection.allowedIds,pointTimeUnit:'seconds',structures,methodStudy:ch.analysis.methodStudy,anchors:ch.evidence.filter(v=>v.kind==='user')}});
+   return {school:q.school,market:a.market,tf:a.tf,allowedIds:selection.allowedIds,pointTimeUnit:'seconds',structures,methodStudy:ch.analysis.methodStudy,
+     observations:['订单流','威科夫','裸K分析','ICT-SMC'].includes(q.school)?ch.analysis.evidence:undefined,anchors:ch.evidence.filter(v=>v.kind==='user')}});
  add('highlight_evidence','Temporary focus on a chart interval',{from:z.number().int().positive(),to:z.number().int().positive(),price:z.number().positive().optional()},q=>{
    if(q.to>cutoff||q.from>=q.to)return refuse('Invalid interval');record.focus={...q,market:a.market,interval:a.tf};return 'Temporary focus staged';
  },'control',true);
