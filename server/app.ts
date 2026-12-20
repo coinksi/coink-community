@@ -17,6 +17,7 @@ import {createAnalysisAuthority,analysisAuthorityIssue,analysisAuthorityMarkdown
 import { regionChartIssue } from '../shared/region-geometry.ts';
 import { smcChartIssue } from '../shared/smc-structure.ts';
 import { getMarket, serverMarketDisabled, INTERVALS, SYMBOLS } from './market.ts';
+import { marketCapabilities } from '../packages/market-data/capabilities.ts';
 import { isUsdtLedgerSymbol, marketRequestMatches, marketSymbolSchema } from '../shared/market-symbol.ts';
 import { nextCandleTime } from '../shared/market-intervals.ts';
 import type { OrderFlowProvider } from './order-flow.ts';
@@ -249,9 +250,10 @@ export function createApp(store = new Store(), _legacyExchangeDeps: unknown = {}
   if (edition?.authenticate) app.use('/api', edition.authenticate);
   app.use('/api', (_req, _res, next) => { try { store.assertAvailable(); diagnostics.observe('storage', true); next(); } catch (error) { diagnostics.observe('storage', false, 'storage_unavailable'); throw error; } });
   app.get('/api/health', (_req, res) => res.json({ ok: true, version: edition?.version??productPackage.version, apiContract: API_CONTRACT_VERSION, time: now(), mode: coinkEnv(process.env, 'COINK_CLOUDFLARE') === '1' ? 'cloud-research' : 'local-research', executionEnabled: false,
+    capabilities: marketCapabilities(edition ? app.locals.researchMarketEnabled?.() === true : !publicOrigin && !deployment.trustedProxies.length, !edition && !publicOrigin),
     layers: { http: { status: 'available' }, authentication: { status: edition ? 'not-verified-by-this-probe' : 'local-only' },
       storage: { ...diagnostics.observation('storage'), validation: 'current-workspace-readability; not backup or recovery proof' },
-      market: { status: 'unavailable', code: 'server_market_disabled', validation: 'browser-provided-chart-snapshots' },
+      market: { status: 'unavailable', code: 'server_market_disabled', validation: 'browser-provided-chart-snapshots', scope: 'legacy-routes-only', replacement: '/api/v1/market' },
       model: { ...modelCapabilityStatus(store.data.settings), validation: 'last versioned capability observation; health never calls a model' },
       email: { status: edition ? 'not-probed' : 'not-applicable' }, scheduler: diagnostics.observation('scheduler') }, externalCalls: 0 }));
   app.use(['/api/market', '/api/tickers', '/api/derivatives', '/api/order-flow', '/api/order-flow-terminal'], () => { throw serverMarketDisabled(); });
