@@ -1,7 +1,7 @@
 import {backedKey} from '../third-party/liquidity-mapper-fast/src/app/backup';
 import { coinkStorageKeys, readCoinkItem, requestWorkspaceId, scopedStorageKey, storageScopeVersion } from './storage';
 
-const exactKeys = new Set(['coink:research-favorites-171','news17','news17.saved.v1','news.sort','market17:saved','coink:market-favorites', 'coink:chart-settings:v1', 'coink:chart-layout', 'coink:multi-chart:v1']);
+const exactKeys = new Set(['coink:selection-notes:v1','coink:scanner:v1','coink:research-journal:v1','coink:events:v1','coink:liquidity-watch:v1','coink:research-favorites-171','news17','news17.saved.v1','news.sort','market17:saved','coink:market-favorites', 'coink:chart-settings:v1', 'coink:chart-layout', 'coink:multi-chart:v1']);
 const prefixes = ['coink:price-watch:v1:','haolo-market-drawings:', 'coink:gann:v1:'];
 function allowed(key:string){
   const chart='coink-map:community:';
