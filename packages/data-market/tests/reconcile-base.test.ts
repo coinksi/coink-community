@@ -86,6 +86,7 @@ test('provider denial: block stale quotes and new attempts even after unused exp
   await new Promise<void>(resolve=>server.once('listening',resolve));
   const addr=server.address();
   assert(addr&&typeof addr==='object');
+  const port=addr.port;
   let requests=0;
   globalThis.fetch=async(url,init)=>{
     requests++;
@@ -94,7 +95,7 @@ test('provider denial: block stale quotes and new attempts even after unused exp
       asset:usdc,amount:order.amount,payTo:to,maxTimeoutSeconds:60,extra:{name:'USD Coin',version:'2'}}]},{status:402});
   };
   async function post(path:string,body:unknown,status:number){
-    const r=await original('http://127.0.0.1:'+addr.port+'/api/data-market/'+path,{
+    const r=await original('http://127.0.0.1:'+port+'/api/data-market/'+path,{
       method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});
     assert.equal(r.status,status);
     return r.json() as Promise<any>;
