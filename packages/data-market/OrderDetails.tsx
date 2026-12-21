@@ -1,3 +1,4 @@
+import type { OriginalPayload } from './interpretation/types';
 import { formatParameters } from './result-insights';
 import {useEffect,useRef,useState,type ReactNode} from 'react';
 import {send} from '../../src/api';
@@ -27,9 +28,9 @@ export function StorageNote({saved,cachedUntil,recoverable}:{saved?:boolean|numb
     t('临时缓存至 ','Cached until ')+new Date(cachedUntil).toLocaleTimeString()+t('，服务重启后可能提前失效',' · may expire on restart'):
     recoverable?t('未缓存，可尝试向供应商补取','Not cached. Provider retrieval available.'):t('未缓存且没有补取链接，离开后可能无法再次查看。','No cache or retrieval link. This may be your only view.')}</small>;
 }
-export function OrderDetails({order:o,route,label,render,refresh,focus}:{order:Order;route?:DataOffer;label:string;render:(data:unknown)=>ReactNode;refresh:(state:string)=>Promise<void>;focus?:boolean}) {
+export function OrderDetails({order:o,route,label,render,refresh,focus}:{order:Order;route?:DataOffer;label:string;render:(data:unknown,original?:OriginalPayload)=>ReactNode;refresh:(state:string)=>Promise<void>;focus?:boolean}) {
   const t=useText(),lock=useRef(false);
-  const [tx,setTx]=useState(''), [busy,setBusy]=useState(false),[note,setNote]=useState(''),[result,setResult]=useState<unknown>(),[coverage,setCoverage]=useState<Coverage>();
+  const [tx,setTx]=useState(''), [busy,setBusy]=useState(false),[note,setNote]=useState(''),[result,setResult]=useState<{json:unknown;original?:OriginalPayload}>(),[coverage,setCoverage]=useState<Coverage>();
   const pending=o.state==='pending';
   async function check(action:'retrieve'|'redeliver'|'received'|'refund_reported'='retrieve',reference=''){
     if(lock.current)return;
@@ -40,7 +41,7 @@ export function OrderDetails({order:o,route,label,render,refresh,focus}:{order:O
     lock.current=true;setBusy(true);setNote('');
     try{
       const r=closing?await send('/data-market/resolve',{id:o.id,outcome:action,reference}):await send('/data-market/recover',{id:o.id,redeliver,...(pending&&tx.trim()?{tx:tx.trim()}:{})});
-      if(r.json != null){setResult(r.json);setCoverage(r.coverage);if(redeliver)setNote(r.delivered?t('已交付原应用','Delivered to original app'):t('未交付应用，请检查许可、授权或数据范围。','App delivery unavailable. Check permissions and data.'))}
+      if(r.json != null){setResult({json:r.json,original:r.original});setCoverage(r.coverage);if(redeliver)setNote(r.delivered?t('已交付原应用','Delivered to original app'):t('未交付应用，请检查许可、授权或数据范围。','App delivery unavailable. Check permissions and data.'))}
       else if(r.processing)setNote(t('供应商仍在处理中，请稍后补取，无需再次付款。','Still processing. Retrieve later without a new payment.'));
       else if(r.manual)setNote(t('请凭订单号和交易记录联系原供应商补发，不要再次付款。','Contact the provider with the order and transaction IDs. Do not pay again.'));
       else if(r.state==='pending')setNote(t('尚未确认。等待 Base 最终确认，或填写钱包中的交易哈希再核对。','Awaiting Base finality. Check later or supply your transaction hash.'));
@@ -69,6 +70,6 @@ export function OrderDetails({order:o,route,label,render,refresh,focus}:{order:O
         <input required name="reference" autoComplete="off" minLength={3} maxLength={100} placeholder={t('供应商工单号或退款交易号','Case ID or refund transaction')}/>
         <button disabled={busy}>{t('确认并结案','Acknowledge and close')}</button>
       </form></details>}
-    {note&&<p role="status">{note}</p>}{result!=null&&render(result)}<Sample value={coverage} licensed={route?.ai} />
+    {note&&<p role="status">{note}</p>}{result!=null&&render(result.json,result.original)}<Sample value={coverage} licensed={route?.ai} />
   </details>;
 }
