@@ -5,6 +5,7 @@ import { direct, providers, quoteTarget, type DataOffer, type DataResult } from 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { SavedPurchases } from './SavedPurchases';
 import { parsePayload } from './interpretation/parser';
+import { InterpretSelection } from './InterpretSelection';
 import { Result } from './Result';
 import { fieldCaption, formatParameters, resultInsight } from './result-insights';
 import { label as resultLabel, formatValue } from './result-reader';
@@ -112,30 +113,6 @@ type State171 = {
   details?: boolean;
 };
 type Receipt = { row: DataOffer; state: State171; result: DataResult };
-function InterpretReceipt({ result, open }: { result: DataResult; open: (body: string) => void }) {
-  const t = useText(),
-    expires = result.at + 600000;
-  const [expired, setExpired] = useState(() => Date.now() >= expires);
-  useEffect(() => {
-    const timer = setTimeout(() => setExpired(true), Math.max(0, expires - Date.now()));
-    return () => clearTimeout(timer);
-  }, [expires]);
-  return (
-    <button
-      disabled={expired}
-      onClick={() => {
-        if (Date.now() >= expires) {
-          setExpired(true);
-          return;
-        }
-        open('');
-        window.dispatchEvent(new CustomEvent('coink:interpret', { detail: result.id }));
-      }}
-    >
-      {expired ? t('解读回执已过期', 'Receipt expired') : t('交给 AI 解读 · 消耗模型额度', 'Analyze · uses quota')}
-    </button>
-  );
-}
 function FieldComparison({ first, second }: { first: Receipt; second: Receipt }) {
   const t = useText();
   function values(result: DataResult) {
@@ -644,8 +621,9 @@ export default function DataMarket({
           >
             {isPinned ? t('取消固定', 'Unpin') : t('固定对照', 'Pin result')}
           </button>
-          {result.readable && row.ai && <InterpretReceipt result={result} open={onAnalyze} />}
         </div>
+        {result.readable && row.ai && <InterpretSelection result={result} open={onAnalyze}
+          compare={[first,second].find(x=>x?.row.ai && x.result.id!==result.id && x.result.readable)?.result} />}
         {result.storage&&<StorageNote {...result.storage}/>}
         <Result key={result.id} value={result.json} original={result.original} save={row.save} entry={entry} insight={resultInsight} />
         <Sample value={result.coverage} licensed={row.ai} />

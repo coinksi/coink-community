@@ -1,3 +1,4 @@
+import {choice, selectReading, type Reading} from './selection.ts';
 import type { OriginalPayload } from './interpretation/types.ts';
 import { history, historyQuery } from './history.ts';
 import { acknowledgeDelivery } from './recovery.ts';
@@ -299,7 +300,7 @@ export function dataMarket(
     });
   const mountExtension = configure?.({ app, admin, db, hash, stats });
   const running = new Set<string>();
-  const readings = new Map<string, { owner: string; path: string; expires: number; data: string; coverage: Coverage }>();
+  const readings = new Map<string, Reading>();
   const quotes = new Map<string, { q: Quote402; owner: string; key: string; route: string; params:string }>();
   const cache = new Map<
     string,
@@ -517,6 +518,17 @@ export function dataMarket(
     if(!save&&recent.size<10)recent.set(id,{until:Date.now()+600000,json});
     return {saved:save,cachedUntil:recent.get(id)?.until??null};
   }
+  function reading(id:string, who:string, req:Request){
+    const r=readings.get(id);
+    if(!r || r.owner!==who || r.expires<=Date.now() || !localOK(req))return;
+    for(const source of r.sources??[id]){
+      const parent=readings.get(source);
+      if(!parent || parent.owner!==who || parent.expires<=Date.now())return;
+      const row=capability(req,parent.path,who);
+      if(!row.ai || !['ready','quote'].includes(row.status))return;
+    }
+    return r;
+  }
   function mount(owner: () => string) {
     mountExtension?.(owner);
     app.use('/api/data-market', (req, res, next) => {
@@ -595,6 +607,19 @@ export function dataMarket(
       const routes = settings(req, ownerId(owner()));
       res.setHeader('Cache-Control', 'private, no-store');
       res.json({ version:'1.10.2', routes });
+    });
+    app.post('/api/data-market/selection',(req,res)=>{
+      const parsed=choice.safeParse(req.body);
+      if(!parsed.success)return void res.status(400).json({error:'请选择有效范围 / Invalid range'});
+      const who=ownerId(owner());
+      for(const [key,r] of readings)if(r.expires<=Date.now())readings.delete(key);
+      const selected=selectReading(parsed.data,id=>reading(id,who,req));
+      if(!selected)return void res.status(409).json({error:'回执或所选样本不可用 / Receipt or sample unavailable'});
+      if(selected.data.length>24000)return void res.status(413).json({error:'样本过长 / Sample too large'});
+      if(readings.size>=100)return void res.status(429).json({error:'回执暂存已满，请稍后再试 / Receipt limit reached'});
+      const id=randomUUID();
+      readings.set(id,selected);
+      res.json({id});
     });
     app.post('/api/data-market/query', async (req, res) => {
       const who = ownerId(owner()),
@@ -838,11 +863,11 @@ export function dataMarket(
       };
     },
     receipt: (id: string, scope: string, req: Request) => {
-      const r = readings.get(id);
-      if (r?.owner !== ownerId(scope) || r.expires <= Date.now() || !localOK(req)) return;
-      const row = capability(req, r.path, r.owner);
-      if (!row.ai || !['ready', 'quote'].includes(row.status)) return;
-      return { path: r.path, source: row.source, metric: row.title, data: r.data, coverage:r.coverage };
+      const r=reading(id,ownerId(scope),req);
+      if(!r)return;
+      const routes=(r.sources??[id]).map(key=>finance.find(v=>v.id===readings.get(key)?.path)!);
+      return { path:r.path,source:routes.map(a=>a.source).join(' / '),metric:routes.map(a=>a.title).join(' / '),
+        data:r.data,coverage:r.coverage,question:r.question };
     },
   };
 }
