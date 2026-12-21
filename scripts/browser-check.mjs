@@ -40,12 +40,13 @@ try{
       factorDirections:{cgo:'bullish',lfa:'bullish',skw:'neutral',vap:'bullish',wp:'bullish'}},
     {market:{symbol:'BBB'},bias:'neutral',directionScore:0,rank:2,oiRank:1},
   ]}};
+  const raw=JSON.stringify(radar).replace('"145.4700"','145.4700');
   let listed=true;
   await page.route('**/*',r=>{
     const u=new URL(r.request().url());
     if(u.origin!==base)return r.abort();
     if(u.pathname==='/api/data-market/history')return r.fulfill({json:{orders:[order],queries:[],page:1}});
-    if(u.pathname==='/api/data-market/recover')return r.fulfill({json:{state:'confirmed',json:radar,
+    if(u.pathname==='/api/data-market/recover')return r.fulfill({json:{state:'confirmed',json:JSON.parse(raw),original:{format:'json',text:raw},
       coverage:{rows:0,fields:[],omitted:true,truncated:false}}});
     if(u.pathname.startsWith('/api/news')){
       if(!listed && u.pathname.endsWith('/events/report-17'))return r.fulfill({status:503,json:{error:'unavailable'}});
@@ -74,17 +75,19 @@ try{
   const receipt=page.locator('.market-order').first();
   await receipt.locator('summary').first().click();
   await receipt.getByText(/查看或补取结果|Retrieve result/).click();
-  await receipt.getByText(/榜单第 1 名：AAA|Ranked first: AAA/).waitFor();
-  await receipt.getByText(/4 项偏多、0 项偏空、1 项中性|4 bullish, 0 bearish, 1 neutral/).waitFor();
+  await receipt.getByText(/共 2 条记录|2 records/).first().waitFor();
   assert.equal(await receipt.locator('tbody tr').count(),2);
-  const factors=receipt.locator('.result-cell').filter({hasText:'skw'});
-  await factors.locator('summary').click();
-  await factors.getByText(/skw: (中性|Neutral)/).first().waitFor();
-  await factors.locator('summary').click();
+  await receipt.getByText('145.4700',{exact:true}).waitFor();
+  await receipt.getByText(/供应商文档|Provider docs/).first().waitFor();
+  await receipt.locator('th .result-definition').filter({hasText:'directionScore'}).locator('summary').click();
+  await receipt.getByText(/非涨跌概率|not a probability/).first().waitFor();
+  await receipt.locator('tbody tr').first().locator('.result-group').filter({hasText:/5 项|5 items/}).click();
+  await receipt.locator('.result-list').getByText('skw',{exact:true}).waitFor();
+  await receipt.getByText(/返回上一级|^Back$/).click();
   assert.equal(await receipt.getByText(/保存到本机|Save locally/).count(),0);
-  await receipt.getByText(/高级 · JSON|Advanced · JSON/).click();
-  assert.deepEqual(JSON.parse(await receipt.locator('pre').innerText()),radar);
-  await receipt.getByText(/^(表格|Table)$/).click();
+  await receipt.getByText(/原文 · JSON|Original · JSON/).click();
+  assert.equal(await receipt.locator('pre').textContent(),raw);
+  await receipt.getByText(/^(数据|Data)$/).click();
   await page.setViewportSize({width:320,height:740});
   assert(await receipt.locator('.result-scroll').evaluate(el=>el.clientWidth>0 && el.scrollWidth>el.clientWidth &&
     el.getBoundingClientRect().right<=innerWidth+1));
