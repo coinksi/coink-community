@@ -1,3 +1,4 @@
+import { formatParameters } from './result-insights';
 import {useEffect,useRef,useState,type ReactNode} from 'react';
 import {send} from '../../src/api';
 import {useText} from '../../src/language';
@@ -53,7 +54,7 @@ export function OrderDetails({order:o,route,label,render,refresh,focus}:{order:O
     <summary><time>{new Date(o.created).toLocaleString()}</time><span>{route?`${route.source} · ${route.title}`:o.id.slice(0,8)} · {label}</span><strong>{o.amount?price402(o.amount)+' USDC':t('待核对','Unverified')}</strong></summary>
     <p>{t('订单编号','Order')} · {o.id}</p>
     {!o.route&&<p>{t('旧版订单没有保存查询参数和授权期限。有交易记录时可凭交易哈希核对。','Legacy order without parameters or expiry. Check with a transaction hash.')}</p>}
-    {o.params&&<p>{t('查询参数','Parameters')} · {o.params}</p>}
+    {o.params&&<p>{t('查询参数','Parameters')} · {formatParameters(o.params,t)}</p>}
     {o.tx&&<p><a href={'https://basescan.org/tx/'+o.tx} target="_blank" rel="noreferrer">{t('查看 Base 交易','Base transaction')} · {o.tx}</a></p>}
     {o.state==='paid_no_data'&&o.waitingSince&&<p>{t('供应商上次反馈：处理中。请稍后核对原单。','Last provider status: processing. Check this order later.')}</p>}
     {o.resolved&&<p>{new Date(o.resolved).toLocaleString()} · {o.reference}</p>}
