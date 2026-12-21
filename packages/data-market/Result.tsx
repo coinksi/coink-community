@@ -45,7 +45,7 @@ export function Result({ value, save, entry, route, insight }: ResultProps) {
   const [mode, setMode] = useState(0);
   const [status, setStatus] = useState('');
   const result = useMemo(() => readResult(value, entry?.row.id ?? route), [value, entry?.row.id, route]);
-  const detail = insight?.(result, t);
+  const detail = result.ambiguous ? undefined : insight?.(result, t);
   const { rows, keys, metadata } = result;
   const raw = useMemo(() => save || mode === 1 ? JSON.stringify(value, null, 2) : '', [value, save, mode]);
   const csv = () => {
@@ -66,7 +66,7 @@ export function Result({ value, save, entry, route, insight }: ResultProps) {
       <div className="result-summary">
         <strong>{describe(result, t)}</strong>
         {detail && <p>{detail}</p>}
-        {result.radar && rows.length > 0 && <small>{t(
+        {result.radar && !result.ambiguous && rows.length > 0 && <small>{t(
           '方向分数是供应商的指标，不代表涨跌概率。持仓量排名按未平仓合约规模计算。',
           'Direction scores are provider indicators, not probabilities. OI rank compares outstanding contracts.',
         )}</small>}
