@@ -74,6 +74,35 @@ export function compatible(field:FieldDefinition|undefined,value:unknown){
     return typeof value===type && !Array.isArray(value);
   });
 }
+// These labels supplement the original definition. Scope distribution fields by
+// route: the same band can denote volume, counts, price or realized value.
+const bands: Record<string,string> = {
+  'v17-283':'按存续天数加权的币龄分布', 'v17-289':'未花费输出供应量',
+  'v17-290':'按创建时价格计量的未花费输出价值', 'v17-291':'未花费输出个数',
+  'v17-292':'已花费输出总额', 'v17-293':'未花费输出供应量',
+  'v17-294':'按创建时价格计量的未花费输出价值', 'v17-295':'未花费输出个数',
+  'v17-296':'已花费输出总额', 'v17-303':'未花费输出已实现价格',
+  'v17-309':'转入交易所的已花费输出总额', 'v17-310':'转入交易所的已花费输出总额',
+};
+function rangeLabel(id:string,name:string,definition:string){
+  const metric=own(bands,id);
+  if(!metric || !name.startsWith('range_'))return;
+  // Read decimal boundaries from the documentation, never the encoded key.
+  const amount=definition.match(/balance (between [$.0-9Mk]+ and [$.0-9Mk]+|over [$.0-9Mk]+)/i)?.[1];
+  const age=definition.match(/(?:ages |alive time is )(between |over |less than |more than )([\d ]+(?:day|week|month|year)s?(?: (?:to|and less than) \d+ (?:day|week|month|year)s?)?)/i);
+  const band=amount?'余额 '+amount.replace(/\.$/,'').replace('between ','').replace(' and ','–').replace('over ','超过 '):
+    age?'币龄 '+(age[1]==='between '?'':age[1]==='less than '?'小于 ':'超过 ')+age[2].replace(/ days?/g,'天').replace(/ weeks?/g,'周').replace(/ months?/g,'个月').replace(/ years?/g,'年').replace(' to ','–').replace(' and less than ','且小于 '):'';
+  if (band) return band+' · '+metric+(name.endsWith('_percent')?'占比':'');
+}
+const metricNotes: Record<string,string> = {
+  netflow_total:'本窗口流入总量减去流出总量。',datetime:'按供应商的 UTC 时间标记。',blockheight:'该笔观测对应的区块高度。',
+  inflow_top10:'本窗口金额最大的十笔流入之和。',outflow_top10:'本窗口金额最大的十笔流出之和。',
+  inflow_mean:'每笔流入的平均数量。',outflow_mean:'每笔流出的平均数量。',
+  taker_buy_ratio:'主动买入量占主动买卖总量的比例。',taker_sell_ratio:'主动卖出量占主动买卖总量的比例。',
+  taker_buy_sell_ratio:'主动买入量除以主动卖出量。',fees_reward_percent:'手续费占总区块奖励的比例，原值范围 0 到 1。',
+  funding_rates:'指定交易所、期间的资金费率，单位为百分比，不作年化换算。',
+  fees_transaction_mean:'每笔交易的平均费用，按原生资产计。',fees_transaction_median:'每笔交易费用的中位数，按原生资产计。',
+};
 const bars:Record<string,[string,string]>={
   stocks:['整股成交量','Whole shares traded'],crypto:['基础资产成交量，允许小数','Volume in units of the base asset'],
   forex:['可比来源成交量的平均值；没有数据时也可能为 0。','Mean of comparable volumes; 0 may indicate unavailable data.'],
@@ -104,11 +133,17 @@ export function describeField(rule:EndpointInterpretationRule|undefined,path:str
     description=def.definition||'';
     unit=def.unit;
     if(rule?.provider==='sifting')description=sift(rule.path,name,zh)||description;
-    if(rule?.provider==='cryptoquant' && zh){
-      const explanation=own({netflow_total:'本窗口流入总量减去流出总量。',datetime:'按供应商的 UTC 时间标记。',blockheight:'该笔观测对应的区块高度。',
-        inflow_top10:'本窗口金额最大的十笔流入之和。',outflow_top10:'本窗口金额最大的十笔流出之和。',window:'该组数据的统计周期。',
-        inflow_mean:'窗口内每笔流入的平均数量。',outflow_mean:'窗口内每笔流出的平均数量。'},name);
-      if(explanation && def.definition)description=explanation;
+    if(zh && rule?.provider==='coinank' && /^[\p{Script=Han}0-9A-Za-z%（）() ]{2,14}$/u.test(description) && /[\p{Script=Han}]/u.test(description))title=description;
+    if(rule?.provider==='cryptoquant' && def.definition){
+      const contradiction=name==='inflow_top10' && description.includes('flowing out') ||
+        /^v17-43[4-7]$/.test(rule.id) && /^range_\d+_to_/.test(name);
+      if(contradiction)return {label:name,description:(zh?'官方字段名与方向或区间说明有冲突，暂不解读。':'Conflicting direction or band definition. ')+description,unit:undefined,display:undefined,verified:false};
+      if(zh){
+        const band=rangeLabel(rule.id,name,description);
+        const explanation=band || own(metricNotes,name);
+        if(band)title=band;
+        if(explanation)description=explanation+' '+description;
+      }
     }
   }
   if(note && fits){description=note[lang];unit=note.unit||unit;}

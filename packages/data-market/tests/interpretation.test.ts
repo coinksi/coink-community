@@ -50,3 +50,12 @@ test('short reads, invalid JSON and oversize responses cannot become a valid rec
   await assert.rejects(readJson(new Response('{"data":[]}'),3),/Incomplete/);
   await assert.rejects(readJson(new Response('<html>error'),100,true),/Incomplete/);
 });
+
+test('distribution columns follow route-specific definitions and suspend conflicting claims',async()=>{
+  const field=async(id:number,name:string)=>describeField(await loadRule('v17-'+id),['result','data','0',name],1,'zh');
+  assert.match((await field(289,'range_0d_1d')).label,/供应量/);
+  assert.match((await field(291,'range_0d_1d')).label,/个数/);
+  assert.match((await field(293,'range_0_001')).label,/0–0[.]01/);
+  for(const id of [321,387,407])assert.equal((await field(id,'inflow_top10')).verified,false);
+  for(const id of [434,435,436,437])assert.equal((await field(id,'range_100001_to_1000000')).verified,false);
+});

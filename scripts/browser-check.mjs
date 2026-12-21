@@ -81,12 +81,12 @@ try{
   await receipt.getByText(/供应商文档|Provider docs/).first().waitFor();
   await receipt.locator('th .result-definition').filter({hasText:'directionScore'}).locator('summary').click();
   await receipt.getByText(/非涨跌概率|not a probability/).first().waitFor();
-  await receipt.locator('tbody tr').first().locator('.result-group').filter({hasText:/5 项|5 items/}).click();
+  await receipt.locator('tbody tr').first().locator('.result-group').last().click();
   await receipt.locator('.result-list').getByText('skw',{exact:true}).waitFor();
   await receipt.getByText(/返回上一级|^Back$/).click();
   assert.equal(await receipt.getByText(/保存到本机|Save locally/).count(),0);
   await receipt.getByText(/原文 · JSON|Original · JSON/).click();
-  assert.equal(await receipt.locator('pre').textContent(),raw);
+  assert.equal(await receipt.locator('.dm-result > pre').textContent(),raw);
   await receipt.getByText(/^(数据|Data)$/).click();
   await page.setViewportSize({width:320,height:740});
   assert(await receipt.locator('.result-scroll').evaluate(el=>el.clientWidth>0 && el.scrollWidth>el.clientWidth &&
