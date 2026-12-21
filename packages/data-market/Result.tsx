@@ -1,8 +1,28 @@
-import { useMemo, useState } from 'react';
-import { useText } from '@coink/ui/language';
+import { Component, lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useLanguage, useText } from '@coink/ui/language';
 import { savePurchase } from './SavedPurchases';
-import { describe, formatValue, isRow, label, readResult } from './result-reader';
+import { chartFields, describe, fullCsv, label, pointer, readResult, tableCsv, type ReadResult } from './result-reader';
+import { Metadata, ResultTable } from './ResultTable';
+import { parsePayload } from './interpretation/parser';
+import { loadRule } from './interpretation/registry';
 import './results.css';
+
+const Markdown = lazy(async () => {
+  const [{default: Render}, {default: gfm}] = await Promise.all([import('react-markdown'), import('remark-gfm')]);
+  return {default: ({text}: {text: string}) => <Render skipHtml remarkPlugins={[gfm]} components={{
+    a: ({children}) => <span>{children}</span>, img: ({alt}) => <span>{alt}</span>,
+  }}>{text}</Render>};
+});
+
+// Malformed provider text or an offline Markdown chunk must not hide the receipt.
+class ReadableText extends Component<{text: string}> {
+  state = {failed: false};
+  static getDerivedStateFromError() { return {failed: true}; }
+  render(): ReactNode {
+    const fallback = <pre>{this.props.text}</pre>;
+    return this.state.failed ? fallback : <Suspense fallback={fallback}><Markdown text={this.props.text}/></Suspense>;
+  }
+}
 
 type Receipt = {
   row: { id: string; title: string; source: string };
@@ -10,169 +30,144 @@ type Receipt = {
   result: { id: string };
 };
 
-function Cell({ name, value }: { name: string; value: unknown }) {
-  const t = useText();
-  if (!isRow(value) && !Array.isArray(value)) return <>{formatValue(name, value, t)}</>;
-  const parts = Object.entries(value);
-  const caption = name === 'market' && isRow(value) && typeof value.symbol === 'string'
-    ? value.symbol : parts.length + t(' 项', ' entries');
-  return (
-    <details className="result-cell">
-      <summary>{caption}</summary>
-      {parts.slice(0, 30).map(([k, v]) => (
-        <div key={k}>
-          <span title={k}>{label(k, t)}: </span>
-          {v && typeof v === 'object'
-            ? t('展开原始 JSON 查看', 'See raw JSON')
-            : formatValue(name === 'factorDirections' ? name : k, v, t)}
-        </div>
-      ))}
-      {parts.length > 30 && <small>{t('更多见 JSON', 'More in JSON')}</small>}
-    </details>
-  );
-}
-
 type ResultProps = {
   value: unknown;
+  original?: {text: string; format: 'json'|'text'|'csv'|'markdown'};
   save: boolean;
   entry?: Receipt;
   route?: string;
-  insight?: (result: ReturnType<typeof readResult>, t: ReturnType<typeof useText>) => string;
+  insight?: (result: ReadResult, t: ReturnType<typeof useText>) => string;
 };
 
-export function Result({ value, save, entry, route, insight }: ResultProps) {
+function Chart({result, fields}: {result: ReadResult; fields: string[]}) {
   const t = useText();
+  const [selected, select] = useState(fields[0]);
+  const field = fields.includes(selected) ? selected : fields[0];
+  const series = result.rows.map(row => Number(row[field]));
+  const lo = series.reduce((a,b) => Math.min(a,b));
+  const hi = series.reduce((a,b) => Math.max(a,b));
+  return <>
+    <p>{t('曲线按返回顺序近似绘制，跨市场排名不代表时间走势。精确数值见表格。',
+      'Approximate plot in response order. Rankings are not time series. See the table for exact values.')}</p>
+    <select aria-label={t('曲线字段','Chart field')} value={field} onChange={e => select(e.target.value)}>
+      {fields.map(k => <option key={k} value={k}>{label(k,t)} · {k}</option>)}
+    </select> {lo} – {hi}
+    <svg viewBox="0 0 600 180" role="img" aria-label={field}>
+      <polyline stroke="currentColor" fill="none" points={series.map((v,i) =>
+        ((i * 596) / (series.length - 1) + 2) + ',' + (175 - (v-lo) / (hi-lo || 1) * 170)).join(' ')}/>
+    </svg>
+  </>;
+}
+
+type Frame = {path: string[]; value: unknown; page: number; chunk: number};
+type Rule = Awaited<ReturnType<typeof loadRule>>;
+
+export function Result({value, original, save, entry, route}: ResultProps) {
+  const t = useText(), lang = useLanguage();
+  const id = entry?.row.id ?? route;
   const [mode, setMode] = useState(0);
   const [status, setStatus] = useState('');
-  const result = useMemo(() => readResult(value, entry?.row.id ?? route), [value, entry?.row.id, route]);
-  const detail = result.ambiguous ? undefined : insight?.(result, t);
-  const { rows, keys, metadata } = result;
-  const raw = useMemo(() => save || mode === 1 ? JSON.stringify(value, null, 2) : '', [value, save, mode]);
-  const csv = () => {
-    const cell = (v: unknown) => {
-      const x = typeof v === 'object' ? JSON.stringify(v) : String(v ?? '');
-      return '"' + (/^[=+@\-\s]/.test(x) && typeof v === 'string' ? "'" : '') + x.replaceAll('"', '""') + '"';
-    };
-    return [keys, ...rows.map((r) => keys.map((k) => Object.hasOwn(r,k) ? r[k] : null))].map((line) => line.map(cell).join(',')).join('\r\n');
+  const [loaded, setLoaded] = useState<{id?: string; lang: string; rule: Rule}>();
+  useEffect(() => {
+    let current = true;
+    loadRule(id,lang).catch(() => undefined).then((rule: Rule) => {
+      if (current) setLoaded({id,lang,rule});
+    });
+    return () => { current = false; };
+  }, [id,lang]);
+  const ready = loaded && loaded.id === id && loaded.lang === lang;
+  const rule = ready ? loaded.rule : undefined;
+  const source = useMemo(() => {
+    try { return {value:parsePayload(value,original), failed:false}; }
+    catch { return {value:original?.text ?? value, failed:true}; }
+  },[value,original?.text,original?.format]);
+  const initial = useMemo<Frame[]>(() => [{path: [], value:source.value, page:0, chunk:0}], [source,id]);
+  const [view, setView] = useState({initial, frames:initial});
+  const frames = view.initial === initial ? view.frames : initial;
+  const active = frames.at(-1)!;
+  const result = useMemo(() => readResult(active.value,id,active.path), [active.value, active.path, id]);
+  const fields = useMemo(() => chartFields(result), [result]);
+  const target = useRef<HTMLDivElement>(null);
+  function navigate(next: Frame[]) {
+    setView({initial,frames:next});
+    setMode(0);
+    target.current?.focus({preventScroll:true});
+    target.current?.scrollIntoView({block:'nearest'});
+  }
+  const open = (path: string[], child: unknown) => navigate([...frames,{path,value:child,page:0,chunk:0}]);
+  const raw = () => original?.text ?? (typeof value === 'string' ? value : JSON.stringify(value, null, 2) ?? '');
+  const format = original?.format ?? (typeof value === 'string' ? 'text' : 'json');
+  const markdown = format === 'markdown';
+  const download = (name: string, content: () => string, csv = false) => {
+    try {
+      const a = document.createElement('a');
+      const blob = new Blob([csv ? '\uFEFF' : '', content()], {type:'text/plain;charset=utf-8'});
+      a.download = name;
+      const url = URL.createObjectURL(blob);
+      a.href = url;
+      setTimeout(() => URL.revokeObjectURL(url),60000);
+      a.click();
+    } catch { setStatus(t('导出失败，请重试。','Export failed. Try again.')); }
   };
-  const [field, select] = useState('');
-  const numbers = keys.filter((k) => rows.length > 1 && rows.every((r) => typeof r[k] === 'number'));
-  const chosen = numbers.includes(field) ? field : numbers[0];
-  const series = chosen ? rows.map(r => Number(r[chosen])) : [],
-    lo = Math.min(...series),
-    hi = Math.max(...series);
-  return (
-    <div className="dm-result">
-      <div className="result-summary">
-        <strong>{describe(result, t)}</strong>
-        {detail && <p>{detail}</p>}
-        {result.radar && !result.ambiguous && rows.length > 0 && <small>{t(
-          '方向分数是供应商的指标，不代表涨跌概率。持仓量排名按未平仓合约规模计算。',
-          'Direction scores are provider indicators, not probabilities. OI rank compares outstanding contracts.',
-        )}</small>}
-        {metadata.length > 0 && <div className="result-meta">
-          {metadata.map(([k,v], i) => <div key={i}><span title={k}>{label(k,t)}: </span><Cell name={k} value={v}/></div>)}
-        </div>}
-        {keys.length === 0 && rows.length > 0 && <small>{t('没有可展示的字段，请查看原始 JSON。','No tabular fields. See raw JSON.')}</small>}
-      </div>
-      <div className="dm-inline">
-        {[t('表格', 'Table'), t('高级 · JSON', 'Advanced · JSON'), t('曲线', 'Chart')].map((name, i) => (
-          <button
-            key={i}
-            disabled={i === 2 && !numbers.length}
-            aria-pressed={mode === i}
-            onClick={() => setMode(i)}
-          >
-            {name}
-          </button>
-        ))}
-        {save && (
-          <>
-            <button
-              onClick={() =>
-                void navigator.clipboard
-                  .writeText(raw)
-                  .then(() => setStatus(t('已复制', 'Copied')))
-                  .catch(() => setStatus(t('复制失败', 'Copy failed')))
-              }
-            >
-              {t('复制', 'Copy')}
-            </button>
-            <button
-              onClick={() => {
-                try {
-                  if(!entry)return;
-                  savePurchase(entry.result.id,{value,route:entry.row.id,title:entry.row.title,params:entry.state.submitted});
-                  setStatus(t('已保存 24 小时', 'Saved for 24 hours'));
-                } catch {
-                  setStatus(t('空间不足，请下载 JSON，或清理我的查询中的本机副本', 'Download JSON or remove saved copies in History'));
-                }
-              }}
-            >
-              {t('保存到本机', 'Save locally')}
-            </button>
-            {keys.length > 0 && (
-              <a
-                download="coink-preview.csv"
-                href={'data:text/csv;charset=utf-8,' + encodeURIComponent('\uFEFF' + csv())}
-              >
-                {t('导出预览 CSV', 'Preview CSV')}
-              </a>
-            )}
-            <a download="coink.json" href={'data:application/json;charset=utf-8,' + encodeURIComponent(raw)}>
-              {t('下载', 'Download')}
-            </a>
-          </>
-        )}
-        {status}
-      </div>
-      {mode === 0 && keys.length > 0 && (
-        <>
-          {(result.total > rows.length || result.columns > keys.length) && (
-            <small>{t('仅预览 ', 'Preview: ')}{rows.length} / {result.total} {t('行', 'rows')} · {keys.length} / {result.columns} {t('列，完整数据见 JSON', 'columns · full data in JSON')}</small>
-          )}
-          <div className="result-scroll" tabIndex={0} role="region" aria-label={t('数据表格','Results table')}>
-            <table>
-              <thead>
-                <tr>{keys.map(k => <th scope="col" title={k} key={k}>{label(k, t)}</th>)}</tr>
-              </thead>
-              <tbody>
-                {rows.map((r, i) => (
-                  <tr key={i}>
-                    {keys.map(k => (
-                      <td key={k} data-bias={k === 'bias' && typeof r[k] === 'string' ? r[k] : undefined}>
-                        <Cell name={k} value={Object.hasOwn(r, k) ? r[k] : null} />
-                      </td>
-                    ))}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </>
-      )}
-      {mode === 1 && <pre>{raw}</pre>}
-      {mode === 2 && chosen && (
-        <>
-          <p>{t('曲线按返回记录的顺序绘制。跨市场排名不代表时间走势。',
-            'Plotted in response order. A ranking across markets is not a time series.')}</p>
-          <select aria-label={t('曲线字段','Chart field')} value={chosen} onChange={(e) => select(e.target.value)}>
-            {numbers.map((k) => (
-              <option key={k} value={k}>{label(k, t)}</option>
-            ))}
-          </select>{' '}
-          {lo} – {hi}
-          <svg viewBox="0 0 600 180">
-            <polyline
-              stroke="currentColor"
-              fill="none"
-              points={series
-                .map((v, i) => `${(i * 596) / (series.length - 1) + 2},${175 - ((v - lo) * 170) / (hi - lo || 1)}`)
-                .join(' ')}
-            />
-          </svg>
-        </>
-      )}
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(raw()); setStatus(t('已复制','Copied')); }
+    catch { setStatus(t('复制失败','Copy failed')); }
+  };
+  function store() {
+    if (!entry || !save) return;
+    try {
+      const payload = {value,original,route:entry.row.id,title:entry.row.title,params:entry.state.submitted};
+      savePurchase(entry.result.id,payload);
+      setStatus(t('已保存 24 小时', 'Saved for 24 hours'));
+    } catch {
+      setStatus(t('本机保存失败，请下载原文或清理本机副本。','Save failed. Download the original or remove saved copies.'));
+    }
+  }
+  return <div className="dm-result">
+    <div className="result-summary">
+      {rule && <><strong>{rule.title}</strong><div className="result-text">{rule.description}</div></>}
+      <small>{t('字段解释：','Field definitions: ')}{!ready ? t('加载中…','Loading…') : rule?.status || t('暂无专用说明','No specific definitions')}
+        {rule?.url && /^https:\/\//i.test(rule.url) && <> · <a href={rule.url} target="_blank" rel="noreferrer">{t('供应商文档','Provider docs')}</a></>}
+        {' · '}{t('点击字段名查看说明。含义未核实的字段或枚举保留原值。',
+          'Select a field for details. Unrecognized fields and values retain the original data.')}</small>
+      <small>{t('数据范围：仅本次返回。翻页和展开都在本机完成。向供应商另查后续页可能需付费或消耗配额。',
+        'Scope: this response only. Paging and expanding are local. Requesting additional pages from the provider may cost money or quota.')}</small>
+      {source.failed && <strong>{t('格式无法解析，已保留原始内容。','Unsupported format. Original content retained.')}</strong>}
     </div>
-  );
+    <div className="dm-inline">
+      {[markdown ? 'Markdown' : t('数据','Data'), t('原文','Original') + ' · ' + format.toUpperCase(), t('曲线','Chart')].map((name,i) =>
+        <button type="button" key={i} disabled={i === 2 && !fields.length} aria-pressed={mode === i} onClick={() => setMode(i)}>{name}</button>)}
+      {save && <>
+        <button type="button" onClick={copy}>{t('复制原文','Copy original')}</button>
+        {entry && <button type="button" onClick={store}>{t('保存到本机','Save locally')}</button>}
+        <button type="button" onClick={() => download('coink.' + ({json:'json',text:'txt',csv:'csv',markdown:'md'})[format], raw)}>
+          {t('下载原文','Download original')}</button>
+        <button type="button" onClick={() => download('coink-fields.csv',() => fullCsv(source.value),true)}>
+          {t('全部字段 CSV','All fields CSV')}</button>
+        {!!result.keys.length && Array.isArray(result.data) &&
+          <button type="button" onClick={() => download('coink-table.csv',() => tableCsv(result),true)}>
+            {t('本组全表 CSV','Entire group CSV')}</button>}
+      </>}
+      <span role="status">{status}</span>
+    </div>
+    {mode === 1 ? <pre>{raw()}</pre> : markdown ? <div className="result-markdown">
+      <ReadableText text={raw()}/>
+    </div> : <div tabIndex={-1} ref={target}>
+      <div className="result-summary">
+        {frames.length > 1 && <div className="dm-inline">
+          <button type="button" onClick={() => navigate(initial)}>{t('全部数据','All data')}</button>
+          <button type="button" onClick={() => navigate(frames.slice(0,-1))}>{t('返回上一级','Back')}</button>
+        </div>}
+        {result.path.length > 0 && <code>{pointer(result.path)}</code>}
+        <strong>{describe(result,t)}</strong>
+        {result.radar && !result.ambiguous && result.rows.length > 0 && <small>{t(
+          '方向分数是供应商的指标，不代表涨跌概率。持仓量排名按未平仓合约规模计算。',
+          'Direction scores are provider indicators, not probabilities. OI rank compares outstanding contracts.')}</small>}
+        <Metadata result={result} rule={rule} open={open}/>
+      </div>
+      {mode === 2 && fields.length ? <Chart key={pointer(result.path)} result={result} fields={fields}/> :
+        <ResultTable key={pointer(result.path)} result={result} rule={rule} open={open} at={active}
+          change={paging => setView({initial,frames:[...frames.slice(0,-1), {...active,...paging}]})}/>}
+    </div>}
+  </div>;
 }

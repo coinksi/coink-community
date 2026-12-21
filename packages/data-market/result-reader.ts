@@ -92,29 +92,39 @@ function collection(node: Row) {
   return { key, ambiguous: false };
 }
 
-export function readResult(value: unknown, route?: string) {
+export function readResult(value: unknown, route?: string, base: string[] = []) {
   let data = value;
   let ambiguous = false;
   const metadata: [string, unknown][] = [];
+  const metadataPaths: string[][] = [];
+  const groups: {path: string[]; value: unknown}[] = [];
+  let path = base;
   for (let depth = 0; depth < 6 && isRow(data); depth++) {
     const node = data;
     const found = collection(node);
     const key = found.key;
     ambiguous = found.ambiguous;
     if (!key) break;
-    metadata.push(...Object.entries(node).filter(([k]) => k !== key).slice(0, 16));
+    for (const [k, v] of Object.entries(node)) {
+      if (k === key) continue;
+      metadata.push([k, v]);
+      metadataPaths.push([...path, k]);
+    }
+    path = [...path, key];
     data = node[key];
+    groups.push({path, value: data});
   }
   const list = Array.isArray(data) ? data : data == null ? [] : [data];
-  const names = metadata.find(([key]) => key === 'columns')?.[1];
+  const names = metadata.findLast(([key]) => key === 'columns')?.[1];
   const headers = Array.isArray(names) && names.every(x => typeof x === 'string' && x.trim()) &&
     new Set(names).size === names.length ? names : [];
-  const rows: Row[] = list.slice(0, 250).map(row => {
+  const rows: Row[] = list.map(row => {
     if (isRow(row)) return row;
     if (!Array.isArray(row)) return { value: row };
     return Object.fromEntries(row.map((cell, i) => [headers.length === row.length ? headers[i] : '#' + (i + 1), cell]));
   });
-  const all = new Set(rows.flatMap(row => Object.keys(row)));
+  const all = new Set<string>();
+  for (const row of rows) for (const k of Object.keys(row)) all.add(k);
   const radar = route ? route === 'v17-0' || route === 'v17-1'
     : all.has('directionScore') && all.has('factorDirections') && all.has('bias');
   const history = route === 'v17-2';
@@ -123,26 +133,26 @@ export function readResult(value: unknown, route?: string) {
     : radar
     ? ['market','symbol','bias','directionScore','markPrice','rank','oiRank','bullishCount','bearishCount','neutralCount','factorDirections']
     : ['symbol','market','asset','time','timestamp','date'];
-  const keys = [...new Set([...priority.filter(k => all.has(k)), ...all])].slice(0, 20);
-  return { rows, keys, metadata, total: list.length, columns: all.size, radar, history, ambiguous };
+  const keys = [...new Set([...priority.filter(k => all.has(k)), ...all])];
+  function fieldPath(index: number, key: string) {
+    const row = list[index];
+    const at = Array.isArray(data) ? [...path, String(index)] : path;
+    if (isRow(row)) return [...at, key];
+    if (!Array.isArray(row)) return at;
+    const column = headers.length === row.length ? headers.indexOf(key) : Number(key.slice(1)) - 1;
+    return [...at, String(column)];
+  }
+  return { rows, keys, metadata, total: list.length, columns: all.size, radar, history, ambiguous,
+    path, data, groups, metadataPaths, fieldPath };
 }
 
 export function describe(result: ReturnType<typeof readResult>, t: Text): string {
   const { rows, total, radar } = result;
-  if (result.ambiguous) return t('无法确定主数据列表，已保留各组字段。完整内容请查看 JSON。',
-    'No unambiguous primary list. Groups are shown separately; see JSON for all data.');
-  if (!total) return t('供应商返回 0 条记录。', 'The provider returned no records.');
-  const lead = total === rows.length ? t('共 ' + total + ' 条记录', total + ' records')
-    : t('共 ' + total + ' 条，以下仅统计前 ' + rows.length + ' 条', total + ' records · first ' + rows.length + ' summarized');
-  if (result.history) {
-    const first = Object.fromEntries(Object.entries(rows[0]).map(([k, v]) => [camel(k), v]));
-    const before = first.fromBias ?? first.previousBias ?? first.fromDirection ?? first.previousDirection ?? first.from;
-    const after = first.toBias ?? first.newBias ?? first.currentBias ?? first.toDirection ?? first.newDirection ?? first.to;
-    const known = (v: unknown) => typeof v === 'string' && /^(bullish|bearish|neutral)$/i.test(v);
-    if (!known(before) || !known(after)) return lead;
-    return lead + t(' · 首条方向变化：', ' · First direction change: ') +
-      formatValue('bias', before, t) + ' → ' + formatValue('bias', after, t);
-  }
+  if (result.ambiguous) return t('分组数据 · 选择字段查看各组内容。', 'Grouped data · select a field to view its contents.');
+  if (!total) return t('本组 0 条记录', 'No records in this group');
+  if (!Array.isArray(result.data)) return isRow(result.data)
+    ? t('共 ' + result.columns + ' 个字段', result.columns + ' fields') : t('供应商原文', 'Provider response');
+  const lead = t('共 ' + total + ' 条记录', total + ' records');
   if (!radar) return lead;
   const counts = ['bullish','bearish','neutral'].map(key => rows.filter(row =>
     typeof row.bias === 'string' && row.bias.toLowerCase() === key,
@@ -152,4 +162,55 @@ export function describe(result: ReturnType<typeof readResult>, t: Text): string
   return lead + t('：偏多 ' + counts[0] + '，偏空 ' + counts[1] + '，中性 ' + counts[2],
     ': ' + counts[0] + ' bullish, ' + counts[1] + ' bearish, ' + counts[2] + ' neutral') +
     (other ? t('，其他或未标明 ' + other, ', ' + other + ' other or missing') : '');
+}
+
+export type ReadResult = ReturnType<typeof readResult>;
+export function pointer(path: string[]) {
+  return path.map(k => '/' + k.replaceAll('~','~0').replaceAll('/','~1')).join('');
+}
+
+// Quote CSV cells including names, and neutralize spreadsheet formulas. The
+// original file remains the source of truth for applications inferring types.
+function cell(value: unknown) {
+  const text = typeof value === 'object' ? JSON.stringify(value) : String(value);
+  const guard = /^[\s\u0000-\u001f]*[=+@\-＝＋＠－]|^[\t\r\n]/u.test(text);
+  return '"' + (guard ? "'" : '') + text.replaceAll('"','""') + '"';
+}
+
+export function tableCsv({rows,keys}: ReadResult) {
+  const lines = [keys.map(cell).join(',')];
+  for (const row of rows) {
+    lines.push(keys.map(key => Object.hasOwn(row,key) ? cell(row[key]) : '').join(','));
+  }
+  return lines.join('\r\n');
+}
+
+// All fields including envelope metadata and sibling datasets. Paths follow
+// RFC 6901; container rows distinguish empty objects, arrays and missing values.
+export function fullCsv(value: unknown) {
+  const lines = ['path,kind,value'];
+  const stack = [{path:'', value}];
+  while (stack.length) {
+    const {path, value: item} = stack.pop()!;
+    const kind = item === null ? 'null' : Array.isArray(item) ? 'array' : typeof item;
+    const container = isRow(item) || Array.isArray(item);
+    lines.push([cell(path), kind, container ? '' : cell(item)].join(','));
+    if (container) {
+      const fields = Object.entries(item);
+      for (let i = fields.length - 1; i >= 0; i--) {
+        const [key, child] = fields[i];
+        stack.push({path: path + pointer([key]), value: child});
+      }
+    }
+  }
+  return lines.join('\r\n');
+}
+
+export function chartFields({keys, rows}: ReadResult) {
+  if (rows.length < 2) return [];
+  return keys.filter(k => rows.every(row => {
+    const v = row[k];
+    return typeof v === 'number' ? Number.isFinite(v)
+      : typeof v === 'string' && /^-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(v) && Number.isFinite(Number(v));
+  }));
 }
