@@ -13,10 +13,17 @@
   }
   & :is(.result-definition,.result-long) { padding: 0; margin: 0; white-space: normal; }
   & :is(.result-definition,.result-long) summary { cursor: pointer; white-space: normal; }
-  & .result-definition[open] { min-width: min(140px, 25vw); }
+  & .result-definition > code { word-break: normal; overflow-wrap: normal; overflow-x: auto; white-space: pre; }
   & .result-definition > div { font-weight: normal; margin-top: 4px; min-width: 0; }
   & .result-markdown { overflow-x: auto; }
-  & .result-group { white-space: normal; height: auto; max-width: 100%; text-align: left; justify-self: start; }
+  & .result-group { white-space: nowrap; height: auto; max-width: 100%; text-align: left; justify-self: start; }
+  & .result-group > span { display: inline-block; vertical-align: bottom; max-width: 16ch; overflow: hidden; text-overflow: ellipsis; }
+  & .result-note {
+    display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px;
+    line-height: 1.55; padding: 8px 12px; margin: 4px 0 8px; border-left: 2px solid var(--action);
+    background: var(--tile); max-height: 25dvh; overflow: auto;
+  }
+  & .result-note code { max-width: 100%; overflow-x: auto; white-space: pre; }
   & .result-meta > div { min-width: 0; }
   & .result-scroll :is(th,td):first-child { min-width: 48px; position: sticky; left: 0; background: var(--tile); }
   & .result-scroll table td { white-space: normal; }
@@ -26,12 +33,20 @@
   & .result-summary > strong { font-size: 15px; font-weight: 600; }
   & .result-meta { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12px; }
   & .result-scroll { overflow: auto; max-height: 48dvh; overscroll-behavior: contain; }
-  & .result-scroll table { border-collapse: separate; border-spacing: 0; width: 100%; }
-  & .result-scroll :is(th,td) { min-width: 92px; max-width: 340px; vertical-align: top; padding: 9px 12px; line-height: 1.6; }
-  & .result-scroll th { background: var(--tile); white-space: normal; position: sticky; top: 0; z-index: 1; }
+  & .result-scroll table { border-collapse: separate; border-spacing: 0; table-layout: auto; width: 100%; }
+  & .result-scroll :is(th,td) { min-width: 76px; max-width: 340px; vertical-align: top; padding: 9px 10px; line-height: 1.6; }
+  & .result-scroll th { background: var(--tile); position: sticky; top: 0; z-index: 1; }
+  & .result-scroll th .result-definition summary {
+    white-space: nowrap; word-break: normal; overflow-wrap: normal; overflow: hidden; text-overflow: ellipsis;
+    width: max-content; max-width: 290px; line-height: 22px;
+  }
+  & .result-scroll th .result-definition[open] summary { color: var(--action); }
+  & .result-scroll table .result-group { width: max-content; max-width: none; white-space: nowrap; }
+  & .result-scroll td .result-text { word-break: normal; overflow-wrap: break-word; }
+  & .result-scroll td .result-text code { overflow-wrap: break-word; }
   & .result-scroll th:first-child { z-index: 2; }
-  & .result-scroll td[data-bias=bullish] { color: var(--green); }
-  & .result-scroll td[data-bias=bearish] { color: var(--red); }
+  & .result-text[data-bias=bullish] { color: var(--green); }
+  & .result-text[data-bias=bearish] { color: var(--red); }
   & .dm-inline { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
 }
 @media (pointer:coarse) {

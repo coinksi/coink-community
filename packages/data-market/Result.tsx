@@ -157,9 +157,12 @@ export function Result({value, original, save, entry, route}: ResultProps) {
       setStatus(t('本机保存失败，请下载原文或清理本机副本。','Save failed. Download the original or remove saved copies.'));
     }
   }
+  const description = rule?.description.startsWith(rule.title + '：') || rule?.description.startsWith(rule.title + ':')
+    ? rule.description.slice(rule.title.length + 1).trimStart() : rule?.description;
   return <div className="dm-result">
     <div className="result-summary">
-      {rule && <><strong>{rule.title}</strong><div className="result-text">{rule.description}</div></>}
+      {!entry && rule?.title && <strong>{rule.title}</strong>}
+      {description && <div className="result-text">{description}</div>}
       <small>{t('字段解释：','Field definitions: ')}{!ready ? t('加载中…','Loading…') : rule?.status || t('暂无专用说明','No specific definitions')}
         {rule?.url && /^https:\/\//i.test(rule.url) && <> · <a href={rule.url} target="_blank" rel="noreferrer">{t('供应商文档','Provider docs')}</a></>}
         {' · '}{t('点击字段名查看说明。含义未核实的字段或枚举保留原值。',
