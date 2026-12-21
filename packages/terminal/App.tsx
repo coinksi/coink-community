@@ -387,7 +387,7 @@ export default function App() {
     if (inMarkets) retainMarket(true);
   }, [inMarkets]);
   // Keep a visited workspace alive, but do not boot the chart on a news/data deep link.
-  const needsWorkspace = guest || desk.seen.includes('chart') || desk.seen.includes('ai');
+  const needsWorkspace = guest || desk.route === 'chart' || desk.seen.includes('chart') || desk.seen.includes('ai');
   const activeMap = needsWorkspace && (inMarkets || visitedMarket) && !restoringSession;
   const mapped = useMemo(
     () => (activeMap && frame && liveMarketActive ? readTerminalMarket(frame) : undefined),
@@ -816,6 +816,26 @@ export default function App() {
       recordTime ?? `${new Date(time + 28800000).toISOString().slice(5, 19).replace('T', ' ')} UTC+8`;
     toast(`${label} · ${stamp}`);
   };
+  // A direct news link can open before the chart has mounted or received candles.
+  const [newsTime, setNewsTime] = useState<number>();
+  useEffect(() => {
+    if (newsTime === undefined) return;
+    if (desk.route !== 'chart') {
+      setNewsTime(undefined);
+      return;
+    }
+    const timer = setTimeout(() => {
+      setNewsTime(undefined);
+      toast(t('行情尚未就绪，请重新定位。', 'Chart unavailable. Try locating again.'));
+    }, 15000);
+    return () => clearTimeout(timer);
+  }, [newsTime, desk.route]);
+  useEffect(() => {
+    if (newsTime === undefined || desk.route !== 'chart' || !activeMap || !frame?.connected ||
+        !frame.rows.length || frame.instrument !== frame.id || frame.seriesInterval !== frame.interval) return;
+    setNewsTime(undefined);
+    locateStory(newsTime);
+  }, [newsTime, desk.route, activeMap, frame]);
   const [anchor, setAnchor] = useState<{ symbol: string; time: number; price?: number; recordTime: string }>();
   const openRecordChart = (s: string, time?: number, price?: number) => {
     const target = s.replace('/', '');
@@ -1232,7 +1252,7 @@ export default function App() {
                   analyze={analyze}
                   locate={(time) => {
                     desk.navigate('chart');
-                    locateStory(time);
+                    setNewsTime(time);
                   }}
                 />
               </Surface>

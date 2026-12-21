@@ -63,7 +63,7 @@ export async function publicSpot(symbol: string, interval: Interval, limit = 300
     observeMarket('agentSpot', warnings.length ? 'partial' : 'available');
     return { symbol: id, market, source: 'binance', isDemo: false, interval, updatedAt, candles,
       indicators: values.indicators, ticker: { price: info.lastPrice, high: info.highPrice, low: info.lowPrice,
-        change: info.priceChangePercent, volume: info.volume, window: '24h' },
+        change: info.priceChangePercent, volume: info.volume, window: '24h', observedAtMs: info.closeTime },
       ...(depth && { orderbook: depth }), ...(warnings.length && { warning: warnings.join(' ') }) };
   } catch (error) {
     signal?.throwIfAborted();
