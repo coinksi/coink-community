@@ -177,8 +177,11 @@ export async function readJson(r: Response, limit = 2000000, allowDocument=false
     }
     text+=decoder.decode();
     const type=r.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
-    if(allowDocument && text.trim() && !/^\s*[{[]/.test(text) &&
-      ['text/csv','text/markdown','text/plain'].includes(type||'')) {
+    // A proxy's plain-text failure is not proof of delivery. Plain documents
+    // must be explicitly identified as files by the upstream.
+    const documentType=type==='text/csv' || type==='text/markdown' ||
+      (type==='text/plain' && /filename\*?=[^;]*\.txt(?:[";]|$)/i.test(r.headers.get('content-disposition')??''));
+    if(allowDocument && documentType && text.trim() && !/^\s*[{[]/.test(text)) {
       if(/^\s*(?:<!doctype|<html|error\b|unauthorized\b|forbidden\b)/i.test(text)) throw new IncompleteResult();
       return bindOriginal({content:text},{text,format:type==='text/csv'?'csv':type==='text/markdown'?'markdown':'text'});
     }

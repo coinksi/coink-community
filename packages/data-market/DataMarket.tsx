@@ -7,7 +7,7 @@ import { SavedPurchases } from './SavedPurchases';
 import { parsePayload } from './interpretation/parser';
 import { InterpretSelection } from './InterpretSelection';
 import { Result } from './Result';
-import { fieldCaption, formatParameters, resultInsight } from './result-insights';
+import { fieldCaption, formatParameters } from './result-insights';
 import { label as resultLabel, formatValue } from './result-reader';
 import { OrderDetails,Sample,StorageNote,type Order } from './OrderDetails';
 import { api,ApiError } from '../../src/api';
@@ -625,7 +625,7 @@ export default function DataMarket({
         {result.readable && row.ai && <InterpretSelection result={result} open={onAnalyze}
           compare={[first,second].find(x=>x?.row.ai && x.result.id!==result.id && x.result.readable)?.result} />}
         {result.storage&&<StorageNote {...result.storage}/>}
-        <Result key={result.id} value={result.json} original={result.original} save={row.save} entry={entry} insight={resultInsight} />
+        <Result key={result.id} value={result.json} original={result.original} save={row.save} entry={entry} />
         <Sample value={result.coverage} licensed={row.ai} />
       </section>
     );
@@ -843,7 +843,7 @@ export default function DataMarket({
           {pending.history&&<small role="status">{t('正在更新…','Updating…')}</small>}
           {Object.entries(states).map(([id,state])=>state.quote&&state.quote.expires>Date.now()&&<button key={id} onClick={()=>{reset();open();showRow(id)}}>{t('待签名 · ','Awaiting signature · ')}{catalog.find(r=>r.id===id)?.title||id}</button>)}
           {account?.orders.map(o=><OrderDetails key={o.id} order={o} focus={filters.current.get('orderId')===o.id} route={catalog.find(a=>a.id===o.route)} label={stateName(o.state)}
-            render={(value,original)=><Result original={original} value={value} save={false} route={o.route} insight={resultInsight} />}
+            render={(value,original)=><Result original={original} value={value} save={false} route={o.route} />}
             refresh={async state=>{
               if(o.route&&['confirmed','expired','received','refund_reported'].includes(state))patch(o.route,{unknown:false,message:''});
               await request('history');
@@ -868,7 +868,7 @@ export default function DataMarket({
           ))}
           {account&&!pending.history&&!errors.history&&!account.orders.length&&!account.queries?.length&&<div className="desk-empty">{filters.current.has('orderId')?t('未找到原单，请核对编号或稍后刷新。付款未知时请勿重新签名。','Order not found. Refresh later. Do not sign again while payment is unknown.'):t('没有匹配的记录','No matching history')}</div>}
           {account&&(account.page>1||account.more)&&<div className="market-actions"><button disabled={pending.history||account.page<=1} onClick={()=>turn(account.page-1)}>{t('上一页','Previous')}</button>{account.page}<button disabled={pending.history||!account.more} onClick={()=>turn(account.page+1)}>{t('下一页','Next')}</button></div>}
-          <SavedPurchases catalog={catalog} render={(value,route,original)=><Result original={original} value={value} save={false} route={route} insight={resultInsight} />}/>
+          <SavedPurchases catalog={catalog} render={(value,route,original)=><Result original={original} value={value} save={false} route={route} />}/>
         </article>
       ) : compare && pair.length ? (
         <div className="compare2">
