@@ -117,9 +117,13 @@ export function ResultTable({result, rule, open, at, change}: GroupProps & PageP
   const array = Array.isArray(data);
   const title = t('本地行', 'Local rows');
   const headers = useMemo(() => columns.map(name => {
-    const i = rows.findIndex(row => Object.hasOwn(row, name));
-    return {name, value:rows[i][name], path:fieldPath(i,name), rule};
-  }), [result, chunk, rule]);
+    const local = visible.findIndex(row => Object.hasOwn(row, name));
+    const i = local < 0 ? rows.findIndex(row => Object.hasOwn(row, name)) : offset + local;
+    // The header describes the whole column. Only individual cells point to a row.
+    const path = fieldPath(i,name);
+    if (array) path[result.path.length] = '*';
+    return {name, value:rows[i][name], path, rule};
+  }), [result, page, chunk, rule]);
   const visibleNote = headers.find(field => field.name === column);
   if (!array && !isRow(data)) {
     return <div className="result-text">{data == null || data === ''

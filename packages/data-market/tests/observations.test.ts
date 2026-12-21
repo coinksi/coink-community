@@ -17,6 +17,8 @@ test('observed directions, timestamps and event text stay distinct and are not c
   assert.equal((await field(1,'unexpected.reason.cgo','bearish')).display,undefined);
   assert.equal((await field(3,'data.9.displayKind','large_buy')).display,'大额买入');
   assert.equal((await field(4,'data.displayKind','new_kind')).display,undefined);
+  assert.equal((await field(3,'data.*.addresses.*','demo')).label,'相关地址');
+  assert.equal((await field(4,'data.symbols.0','BTC')).label,'交易代码');
   const body='段落\n'.repeat(1000),publishedAt='2025-05-01T01:01:01.123456Z';
   const event={body,publishedAt,extra:[{newField:false}]};
   const payload={data:[event],page:{page:1,pageSize:10,total:550,hasMore:true}};

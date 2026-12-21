@@ -101,6 +101,14 @@ export function observation(id:string,key:string,value:unknown,zh:boolean){
   const source=['v17-1','v17-2'].includes(id)?radar:['v17-3','v17-4'].includes(id)?flashes:
     ['v17-159','v17-1159'].includes(id)?whale:['v17-12','v17-14','v17-25','v17-26'].includes(id)?stats:reference;
   let entry=own(source,name)??own(common,name),display:string|undefined;
+  if(name==='*'){
+    if(source===flashes && key.endsWith('.symbols.*'))entry=common.symbol;
+    else if(source===flashes && key.endsWith('.addresses.*'))entry=['相关地址','该事件涉及的地址，不等于已识别的个人身份。','Address involved in this event, not an identified person.'];
+    else if(id==='v17-3' && key==='data.*')entry=['巨鲸动态','一次供应商报道的活动，请结合标题与正文确认仓位变化。','One activity report. Read the headline and text for position changes.'];
+    else if(id==='v17-2' && key==='items.*')entry=['方向变化事件','同一事件内对照前后方向和确认时间。','Compare the previous and new bias at confirmation.'];
+    else if(id==='v17-12' && ['data.top_coins.*','data.bottom_coins.*'].includes(key))entry=['交易对评分记录','对照同一交易对的当前、上次与最高评分。','Current, previous and peak scores for one pair.'];
+    else if(source===stats && key==='data.netflows.*')entry=['资金流排名记录','本统计窗口内单个资产的名次、净流量及价格。','Rank, net flow and price for one asset in this window.'];
+  }
   const factor=source===radar && /(?:^|[.])(?:prev_)?reason[.](cgo|lfa|skw|vap|wp)$/.test(key);
   if(factor)entry=[name.toUpperCase()+' 因子','斜线前为方向，后为附加标签；因子算法和分级标准未核实。','Direction before slash, qualifier after it. Formula and thresholds unverified.'];
   if(source===stats&&key.startsWith('data.level_distribution.'))entry=[name+' 级数量','本等级的对象数量，不代表分数。','Count for this level, not a score.'];
