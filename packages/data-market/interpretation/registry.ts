@@ -1,3 +1,4 @@
+import { observation } from './observations.ts';
 import manifest from './manifest.json' with {type:'json'};
 import type { EndpointInterpretationRule, ProviderResponseSchema, FieldDefinition } from './types.ts';
 import { label } from '../result-reader.ts';
@@ -55,7 +56,13 @@ export async function loadRule(id?:string, lang:Language='zh'):Promise<EndpointI
   const detail=zh && (record.zh || concept) || record.definition;
   const title=zh && record.zh ? record.zh.split('：')[0] : record.name;
   const scoped=!!Object.keys(record.fields).length || !!supplemental[id];
-  const status=record.demo ? (zh?'官方演示，实盘结构待核实':'Demo only; production schema unconfirmed') : scoped ?
+  const origin=record.evidence?.origin;
+  const status=origin==='observed'?(zh?'按实测结构说明，未核实的业务口径标 ?':'Observed structure; ? marks unverified meanings'):
+    origin==='mapped'?(zh?'参考上游直连字段，网关结构和单位未独立核实':'Direct API reference; gateway shape and units unconfirmed'):
+    origin==='cli'?(zh?'仅参考供应商客户端读取的字段，非完整字典':'Partial provider CLI reference, not a complete schema'):
+    origin==='gap'?(zh?'暂无对应通道的有效样本，仅展示原始结构':'No matching sample. Original structure only.'):
+    origin==='example'?(zh?'依据公开示例辅助阅读，实际字段以本次返回为准':'Public example only. Actual response takes precedence.'):
+    record.demo ? (zh?'官方演示，实盘结构待核实':'Demo only; production schema unconfirmed') : scoped ?
     (zh?'按字段核实，未确认项保留原值':'Checked per field; unconfirmed values retained') :
     (zh?'官方只提供了接口说明，字段待核实':'Endpoint description only; fields unconfirmed');
   return {...record,provider,path,title,id,description:detail===title?'':detail,status};
@@ -196,7 +203,18 @@ export function describeField(rule:EndpointInterpretationRule|undefined,path:str
     }
   }
   if(note && fits){description=note[lang];unit=note.unit||unit;}
-  const verified=!!description && fits && !unknownEnum && (!note || !('verified' in note) || note.verified!==false);
+  const evidence=rule?.evidence?.origin;
+  if(rule && def && fits && !unknownEnum && evidence && evidence!=='gap'){
+    const observed=observation(rule.id,key,value,zh);
+    if(observed && (!description || evidence==='observed' || evidence==='cli')){
+      description=observed.description;
+      title=observed.label??title;
+      display=observed.display;
+    }
+    // Do not transfer units or settlement codes from a different channel.
+    if(evidence==='mapped')unit=undefined;
+  }
+  const verified=!evidence && !!description && fits && !unknownEnum && (!note || !('verified' in note) || note.verified!==false);
   if(!fits || unknownEnum){description=zh?'格式或枚举与公开说明不一致，显示原值。':'Unexpected format or enum. Original value retained.';unit=undefined;display=String(value);}
   else if(!description)description=zh?'此字段的业务口径尚未核实，保留原始值。':'No verified business definition; original value retained.';
   if(known && def.enum?.length)description+=' · '+(zh?'可选值：':'Values: ')+def.enum.join(' / ');

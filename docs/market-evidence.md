@@ -1,6 +1,6 @@
 # 数据市场 · 供应商依据与待核实清单
 
-[补证及回放差异](market-gaps.md)：下表中 505 个端点具有响应路径，另有 15 个从供应商客户端或字段说明找到部分依据；仍有 177 个需补充对应通道的成功响应或字段字典。
+[补证及回放差异](market-gaps.md)：下表中 505 个端点具有响应路径，另有 15 个从供应商客户端或字段说明找到部分依据；原 177 个缺口已补入 8 个实测结构、76 个上游映射与 88 个公开样例参考。另有 5 个端点仍需补证。下表是补证前的官方规范基线，不是实盘验证数。
 
 补充依据：[CoinAnk 直连错误码](https://api-cn.doc.coinank.com/api-394180349.md)仅用于直连响应的 code；[SiftingIO 申报资料](https://sifting.io/docs/filings/get)、[财报](https://sifting.io/docs/financials/all)和[科目](https://sifting.io/docs/financials/concept)仅用于各自通道实际声明的字段。完整财报按解压后 8,000,000 字节限额接收，超限提示接收不完整。
 

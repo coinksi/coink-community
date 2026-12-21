@@ -165,6 +165,7 @@ export function Result({value, original, save, entry, route}: ResultProps) {
       {description && <div className="result-text">{description}</div>}
       <small>{t('字段解释：','Field definitions: ')}{!ready ? t('加载中…','Loading…') : rule?.status || t('暂无专用说明','No specific definitions')}
         {rule?.url && /^https:\/\//i.test(rule.url) && <> · <a href={rule.url} target="_blank" rel="noreferrer">{t('供应商文档','Provider docs')}</a></>}
+        {rule?.evidence?.refs.map((href,i)=>href.startsWith('https://') && <span key={href}> · <a href={href} target="_blank" rel="noreferrer">{t('参考资料','Reference')} {i+1}</a></span>)}
         {' · '}{t('点击字段名查看说明。含义未核实的字段或枚举保留原值。',
           'Select a field for details. Unrecognized fields and values retain the original data.')}</small>
       <small>{t('数据范围：仅本次返回。翻页和展开都在本机完成。向供应商另查后续页可能需付费或消耗配额。',

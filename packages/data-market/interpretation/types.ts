@@ -5,6 +5,7 @@ export type FieldDefinition = {
 };
 export type RuleEvidence = { name: string; version: string; url: string; exampleCount: number; demo?: boolean };
 export type ProviderResponseSchema = RuleEvidence & {
+  evidence?: {origin:'observed'|'mapped'|'cli'|'example'|'gap';checked:string;refs:string[]};
   fields: Record<string,FieldDefinition>;
   params: Record<string,FieldDefinition & {min?:number;max?:number}>;
   definition: string; zh?: string;
