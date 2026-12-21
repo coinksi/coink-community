@@ -27,7 +27,7 @@ export function NewsSettings(){
   const mode=(on?:boolean)=>on?t('实时推送','Live'):t('定时更新 · 30 秒','Polling · 30s');
   const issue=error||state?.reason;
   return <section className="field"><h3>{t('新闻数据','News')}</h3>
-    <p>1ms · {mode(state?.states.latest)}　{t('方程式','Equation')} · {mode(state?.states.equation)}</p>
+    <p>1ms · {mode(state?.states?.latest)}　{t('方程式','Equation')} · {mode(state?.states?.equation)}</p>
     <p className="note">{state?.configured?t('已配置 · 进入新闻页面后连接','Configured · connects while reading news'):t('未配置 · 无需账户即可定时更新','Not configured · polling requires no account')}</p>
     <label>CoinK API Key<input type="password" value={key} autoComplete="off" maxLength={64} onChange={e=>edit(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();if(key.trim())void save(key.trim())}}}/></label>
     <div><button className="button primary" type="button" disabled={busy||!key.trim()} onClick={()=>void save(key.trim())}>{t('验证并保存','Verify & save')}</button>
