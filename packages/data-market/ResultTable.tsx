@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useId, useMemo, useState } from 'react';
 import { useLanguage, useText } from '@coink/ui/language';
 import { describeField, type loadRule } from './interpretation/registry';
 import { formatValue, isRow, pointer, type ReadResult } from './result-reader';
@@ -11,19 +11,38 @@ type Paging = {page: number; chunk: number};
 type PageProps = {at: Paging; change: (paging: Paging) => void};
 const rowSize = 50, colSize = 16;
 
-export function Definition({rule, path, value, name}: Field) {
+type ColumnDisclosure = {panel: string; active: boolean; toggle: () => void};
+function Definition({rule, path, value, name, column}: Field & {column?: ColumnDisclosure}) {
   const t = useText();
   const info = describeField(rule, path, value, useLanguage());
   const key = name || '""';
-  return <details className="result-definition">
-    <summary>
-      {info.label || key}{info.unit && ' · ' + info.unit}
-      {info.label !== key && <code>{key}</code>}
-      {!info.verified && <small>{t('含义未核实', 'Unverified')}</small>}
+  const title = <>{info.label || key}{info.unit && ' · ' + info.unit}</>;
+  if (column) return <details className="result-definition" open={column.active}>
+    <summary aria-controls={column.panel} aria-expanded={column.active} title={key}
+      onClick={e => {e.preventDefault(); column.toggle();}}>
+      {title}{!info.verified && <sup aria-label={t('含义未核实','Unverified')}> ?</sup>}
     </summary>
+    {info.label !== key && <span hidden>{key}</span>}
+  </details>;
+  return <details className="result-definition">
+    <summary title={key}>{title}</summary>
+    {info.label !== key && <code>{key}</code>}
+    {!info.verified && <small>{t('含义未核实', 'Unverified')}</small>}
     <div>{info.description || t('暂无字段说明，保留供应商原名。', 'No verified definition. The provider name is retained.')}</div>
     <code>{pointer(path)}</code>
   </details>;
+}
+
+function ColumnNote({rule, path, value, name}: Field) {
+  const t = useText();
+  const info = describeField(rule, path, value, useLanguage());
+  return <div className="result-note">
+    <strong>{info.label || name}</strong>
+    {info.label !== name && <code>{name}</code>}
+    <code>{pointer(path)}</code>
+    {!info.verified && <small>{t('含义未核实', 'Unverified')}</small>}
+    <span>{info.description}</span>
+  </div>;
 }
 
 function Cell({rule, path, value, name, open}: Field & {open: Navigate}) {
@@ -35,7 +54,7 @@ function Cell({rule, path, value, name, open}: Field & {open: Navigate}) {
     if (!size) return <span>{summary} · {array ? '[]' : '{}'}</span>;
     const symbol = !array && typeof value.symbol === 'string' ? value.symbol : '';
     return <button type="button" className="result-group" onClick={() => open(path,value)}>
-      {symbol && symbol + ' · '}{summary} →
+      {symbol && <span title={symbol}>{symbol}</span>}{symbol && ' · '}{summary} →
     </button>;
   }
   if (value === null) return <small>{t('空值', 'Null')} · null</small>;
@@ -84,6 +103,8 @@ function Pager({start, size, count, select, title}: {
 
 export function ResultTable({result, rule, open, at, change}: GroupProps & PageProps) {
   const t = useText();
+  const panel = useId();
+  const [column, show] = useState<string>();
   const {rows, keys, fieldPath, data} = result;
   const {page, chunk} = at;
   const offset = page * rowSize;
@@ -95,6 +116,7 @@ export function ResultTable({result, rule, open, at, change}: GroupProps & PageP
     const i = rows.findIndex(row => Object.hasOwn(row, name));
     return {name, value:rows[i][name], path:fieldPath(i,name), rule};
   }), [result, chunk, rule]);
+  const visibleNote = headers.find(field => field.name === column);
   if (!array && !isRow(data)) {
     return <div className="result-text">{data == null || data === ''
       ? <Cell rule={rule} name="value" path={result.path} value={data} open={open}/>
@@ -103,7 +125,7 @@ export function ResultTable({result, rule, open, at, change}: GroupProps & PageP
   if (!rows.length) return <code>[]</code>;
   return <>
     <Pager title={t('本地字段','Local fields')} start={chunk} count={keys.length} size={colSize}
-      select={n => change({...at, chunk:n})}/>
+      select={n => { show(undefined); change({...at, chunk:n}); }}/>
     {!array ? <div className="result-list">
       {!headers.length && <code>{'{}'}</code>}
       {headers.map(field => <div key={field.name}>
@@ -111,9 +133,13 @@ export function ResultTable({result, rule, open, at, change}: GroupProps & PageP
       </div>)}
     </div> : <>
       <Pager title={title} start={page} count={rows.length} size={rowSize} select={n => change({...at, page:n})}/>
+      <div id={panel} role="status">{visibleNote && <ColumnNote {...visibleNote}/>}</div>
       <div className="result-scroll" key={page + ':' + chunk} tabIndex={0} role="region" aria-label={t('数据表格','Results table')}>
         <table>
-          <thead><tr><th scope="col">#</th>{headers.map(field => <th scope="col" key={field.name}><Definition {...field}/></th>)}</tr></thead>
+          <thead><tr><th scope="col">#</th>{headers.map(field => <th scope="col" key={field.name}>
+            <Definition {...field} column={{panel, active:column === field.name,
+              toggle:() => show(column === field.name ? undefined : field.name)}}/>
+          </th>)}</tr></thead>
           <tbody>{visible.map((row, i) => {
             const index = offset + i;
             const empty = !Object.keys(row).length;
