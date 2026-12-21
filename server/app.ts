@@ -36,7 +36,6 @@ import {correctSavedChart,correctionAgainstPlanSource} from './chart-correction.
 import {isChartCorrectionRequest,chartCorrectionIssue} from '../shared/chart-correction.ts';
 import { alertSchema, resetAlertMonitoring } from './alerts.ts';
 import { mountWire, type WireConfig } from './wire-routes.ts';
-import { mountLocalNews } from './local-news.ts';
 import { WireService } from './wire.ts';
 import {chartSnapshotValues} from '../shared/chart-snapshot.ts';
 import {dataMarket} from './data-market.ts';
@@ -238,8 +237,7 @@ export function createApp(store = new Store(), _legacyExchangeDeps: unknown = {}
     attachResearchMcp(app, publicResearch, () => ({ allow() {} }));
   }
   if (edition?.gate) app.use('/api',edition.gate);
-  const wire = new WireService(deploymentEnvironment.COINK_1MS_API_KEY);
-  if(!edition)mountLocalNews(app,wire,store.path,!publicOrigin && !deployment.trustedProxies.length);
+  const wire = new WireService(edition ? deploymentEnvironment.COINK_1MS_API_KEY : undefined);
   const mountEditor = mountWire(app,store.path,deploymentEnvironment,req=>edition ? edition.canEditNews?.(req)===true :
     !publicOrigin && !deployment.trustedProxies.length && ['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress??'') &&
     !req.get('forwarded') && !req.get('x-forwarded-for'),wire);

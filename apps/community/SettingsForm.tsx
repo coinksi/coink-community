@@ -1,4 +1,3 @@
-import {NewsSettings} from './NewsSettings';
 import {ModelCatalogue,Migration} from './LocalTools';
 import {SettingsCenter,type Category} from '../../src/components/SettingsCenter';
 import { useText } from '../../src/language';
@@ -61,7 +60,7 @@ export default function SettingsForm({settings,theme,onSave,toast,onBusy}:{setti
    </fieldset>
    <fieldset disabled={page!=='risk'} hidden={page!=='risk'}><RiskFields value={v} change={set} confirm={flag=>set('budgetConfirmed',flag)}/></fieldset>
   </fieldset>
-  {page==='data' && <><NewsSettings/><Migration/></>}
+  {page==='data' && <Migration/>}
   </div>
   {error&&<p className="form-error" role="alert">{error}</p>}
   {conflict&&<p className="note">{tr("当前草稿已保留。请导出后关闭窗口，重新打开并核对最新设置；密钥不包含在草稿中。","Draft kept. Export it, close the window and reopen settings to check the latest values. Keys are excluded.")}</p>}

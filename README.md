@@ -8,6 +8,8 @@
 
 The version above identifies this source tree. Open `/guide.html` on your running server for order recovery, offline migration and browser export/import.
 
+**News updates:** CoinK Community checks 1ms and Equation News every 30 seconds while the news workspace is visible. No account or news API key is needed. For real-time push, [try CoinK on the web](https://coink.si/news) with approved beta access.
+
 ![Market terminal](public/showcase/chart.jpg)
 
 Study live order flow, compare data providers and connect breaking news to price action. Run CoinK locally without a hosted account.

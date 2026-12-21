@@ -37,7 +37,6 @@ try{
   await page.route('**/*',r=>{
     const u=new URL(r.request().url());
     if(u.origin!==base)return r.abort();
-    if(u.pathname==='/api/news/settings')return r.continue();
     if(u.pathname.startsWith('/api/news')){
       if(!listed && u.pathname.endsWith('/events/report-17'))return r.fulfill({status:503,json:{error:'unavailable'}});
       const result=u.pathname.endsWith('/events/report-17')?{key:item.key,title:item.title,first:now,firstSource:item.source,reports:[item]}:
@@ -55,7 +54,6 @@ try{
   await text(/^模型设置$|^Model settings$/).click();
   await text(/管理模型目录|Manage model catalog/).waitFor();
   await text(/隐私与数据|Privacy (and|&) data/i).click();
-  await text(/未配置 · 无需账户|polling requires no account/).waitFor();
   await text(/备份与迁机|Backup and migration/).waitFor();
   await go('/data');
   const marketNav=page.locator('.marketNav171');

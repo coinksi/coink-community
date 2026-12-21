@@ -7,7 +7,7 @@ export type Story = {
   sentiment?: 'up'|'down'|'neutral'; category?: string; truncated?: boolean; eventTitle?: string; whatsNew?: string;
 };
 export type EventDetail = { key: string; title: string; first: number; firstSource: string; reports: Story[] };
-export type WireResult<T> = { data: T; checked: number; stale: boolean; archived?: boolean; next?: string; liveEnabled?:boolean };
+export type WireResult<T> = { data: T; checked: number; stale: boolean; archived?: boolean; next?: string };
 export type HistoryResult = WireResult<Story[]> & { next?: string; capped?: boolean };
 
 // Equation's live messages lack the REST story number. Include the whole headline

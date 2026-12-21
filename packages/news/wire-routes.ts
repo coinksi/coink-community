@@ -56,7 +56,7 @@ export function mountWire(app:Application, workspace:string, config:WireConfig, 
     // Existing callers still receive the original 24-item response shape.
     if (req.query.history === '1') {
       const before = z.string().trim().min(1).max(540).optional().parse(req.query.before);
-      if (!query) return respond(res,async()=>({...await service.page(feed,sort,before),liveEnabled:app.locals.newsEnabled?.() ?? false}));
+      if (!query) return respond(res,()=>service.page(feed,sort,before));
       if (before && feed !== 'equation') return void res.status(400).json({error:'Cursor unavailable'});
       return respond(res,()=>service.search(feed,query,sort,before));
     }
