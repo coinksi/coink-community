@@ -62,3 +62,14 @@ test('distribution columns follow route-specific definitions and suspend conflic
   for(const id of [321,387,407])assert.equal((await field(id,'inflow_top10')).verified,false);
   for(const id of [434,435,436,437])assert.equal((await field(id,'range_100001_to_1000000')).verified,false);
 });
+
+test('official codes and filing dates apply to the documented channel only',async()=>{
+  const direct=await loadRule('v17-139');
+  assert.equal(describeField(direct,['code'],'-2','zh').display,'请求过于频繁');
+  assert.equal(describeField(direct,['code'],'-999','zh').verified,false);
+  for(const id of ['v17-570','v17-614']){
+    const rule=await loadRule(id);
+    assert.equal(describeField(rule,['data','0','filed_at'],'2020-01-02','zh').label,'申报日期');
+    assert.equal(describeField(rule,['data','0','period_end'],'2019-12-31','zh').label,'报告期末');
+  }
+});

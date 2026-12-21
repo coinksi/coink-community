@@ -2,6 +2,8 @@
 
 [补证及回放差异](market-gaps.md)：下表中 505 个端点具有响应路径，另有 15 个从供应商客户端或字段说明找到部分依据；仍有 177 个需补充对应通道的成功响应或字段字典。
 
+补充依据：[CoinAnk 直连错误码](https://api-cn.doc.coinank.com/api-394180349.md)仅用于直连响应的 code；[SiftingIO 申报资料](https://sifting.io/docs/filings/get)、[财报](https://sifting.io/docs/financials/all)和[科目](https://sifting.io/docs/financials/concept)仅用于各自通道实际声明的字段。完整财报按解压后 8,000,000 字节限额接收，超限提示接收不完整。
+
 核查日期：2026-12-22。697 个通道端点，235 个 x402、462 个 API。下表只统计公开资料；存在字段路径不等于定义、公式、单位或实盘已核实。响应样例与类型声明分别统计。
 
 | 供应商 | 登记 | 有响应字段路径（不含演示） | 有结构示例 | 仅演示 | 无字段路径 |
