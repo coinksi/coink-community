@@ -1,3 +1,4 @@
+import { formatParameters } from './result-insights';
 import {useEffect,useState,type ReactNode} from 'react';
 import {coinkStorage,scopedStorageKey,getScopedItem,setScopedItem,removeScopedItem} from '../../src/storage';
 import {useText} from '../../src/language';
@@ -44,7 +45,7 @@ export function SavedPurchases({catalog,render}:{catalog:DataOffer[];render:(v:u
     <small>{error?t('浏览器存储不可用','Browser storage unavailable'):t('结果配额剩余（浏览器空间可能更少）','Remaining result budget (browser limits may be lower)')+' '+Math.max(0,(budget-items.reduce((n,v)=>n+v.size,0))/1048576).toFixed(2)+' MiB'}</small>
     {items.map(({entry,key})=><details key={key}>
       <summary>{entry.title??t('旧版保存结果','Legacy result')} · {t('到期 ','Expires ')}{new Date(entry.expires).toLocaleString()}</summary>
-      {entry.params&&<small>{JSON.stringify(entry.params)}</small>}
+      {entry.params&&<small>{formatParameters(entry.params,t)}</small>}
       <button onClick={()=>{if(confirm(t('删除这份本机副本？','Remove this local copy?')))try{removeScopedItem(key);change(v=>v+1)}catch{warn(true)}}}>{t('删除本机副本','Remove copy')}</button>
       {(!entry.route||catalog.some(v=>v.id===entry.route&&v.save&&v.status!=='paused'))?render(entry.value,entry.route):t('请检查目录与保存许可','Check current catalog permissions')}
     </details>)}
