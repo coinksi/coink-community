@@ -33,10 +33,18 @@ try{
   page.on('pageerror',e=>errors.push(e.message));
   const now=Date.now();
   const item={id:'17',key:'report-17',time:now,title:'Saved BTC headline',source:'Example',summary:'Archived body',sentiment:'up',category:'Macro',original:'Archived body',symbols:['BTC'],sources:1,url:''};
+  const order={id:'00000000-0000-4000-8000-000000000001',created:now,route:'v17-0',state:'confirmed',amount:'2000'};
+  const radar={data:{asOf:1700000000000,items:[
+    {market:{symbol:'AAA'},bias:'bullish',directionScore:4,rank:1,oiRank:4,factorDirections:{a:'neutral'}},
+    {market:{symbol:'BBB'},bias:'neutral',directionScore:0,rank:2,oiRank:1},
+  ]}};
   let listed=true;
   await page.route('**/*',r=>{
     const u=new URL(r.request().url());
     if(u.origin!==base)return r.abort();
+    if(u.pathname==='/api/data-market/history')return r.fulfill({json:{orders:[order],queries:[],page:1}});
+    if(u.pathname==='/api/data-market/recover')return r.fulfill({json:{state:'confirmed',json:radar,
+      coverage:{rows:0,fields:[],omitted:true,truncated:false}}});
     if(u.pathname.startsWith('/api/news')){
       if(!listed && u.pathname.endsWith('/events/report-17'))return r.fulfill({status:503,json:{error:'unavailable'}});
       const result=u.pathname.endsWith('/events/report-17')?{key:item.key,title:item.title,first:now,firstSource:item.source,reports:[item]}:
@@ -61,6 +69,19 @@ try{
   await text(/configure-storage.mjs/).waitFor();
   await marketNav.getByText(/^我的查询$|^History$/).click();
   await page.locator('h2').filter({hasText:/我的查询|My history/}).waitFor();
+  const receipt=page.locator('.market-order').first();
+  await receipt.locator('summary').first().click();
+  await receipt.getByText(/查看或补取结果|Retrieve result/).click();
+  await receipt.getByText(/榜单第 1 名：AAA|Ranked first: AAA/).waitFor();
+  assert.equal(await receipt.locator('tbody tr').count(),2);
+  assert.equal(await receipt.getByText(/保存到本机|Save locally/).count(),0);
+  await receipt.getByText(/高级 · JSON|Advanced · JSON/).click();
+  assert.deepEqual(JSON.parse(await receipt.locator('pre').innerText()),radar);
+  await receipt.getByText(/^(表格|Table)$/).click();
+  await page.setViewportSize({width:320,height:740});
+  assert(await receipt.locator('.result-scroll').evaluate(el=>el.clientWidth>0 && el.scrollWidth>el.clientWidth &&
+    el.getBoundingClientRect().right<=innerWidth+1));
+  await page.setViewportSize({width:1440,height:900});
   await go('/news');
   const story=page.locator('article[data-story="report-17"]');
   await story.getByText(/^(利多|Bullish)$/).waitFor();

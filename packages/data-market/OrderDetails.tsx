@@ -7,10 +7,13 @@ import type {Coverage} from './coverage';
 import './orders.css';
 
 export type Order={created:number; id:string; amount:string; state:string; tx?:string; route?:string; params?:string; recoverable?:number; saved?:number; cachedUntil?:number; recipient?:string; waitingSince?:number; reference?:string; resolved?:number};
-export function Sample({value:c}:{value?:Coverage}){
+export function Sample({value:c, licensed}:{value?:Coverage; licensed?:boolean}){
   const t=useText();
   if(!c)return null;
-  return <details className="market-sample"><summary>{t('AI 可读数据','AI sample')} · {c.rows} {t('行','rows')}
+  if(licensed===false) return <small>{t('此数据源未授权 AI 解读。','AI interpretation is not licensed for this source.')}</small>;
+  if(!c.rows) return <small>{t('本次没有可供 AI 解读的数值样本。实际查询结果见上方。',
+    'No numeric sample for AI. See the provider results above.')}</small>;
+  return <details className="market-sample"><summary>{t('AI 数值样本','Numeric sample for AI')} · {c.rows} {t('行','rows')}
     {c.truncated&&t(' · 已截断',' · truncated')}{c.omitted&&t(' · 部分字段未纳入',' · some fields omitted')}</summary>
     {c.fields.join(' · ')}<p>{c.fromMs&&c.toMs?`${new Date(c.fromMs).toLocaleString()} — ${new Date(c.toMs).toLocaleString()} (${c.timedRows}/${c.rows})`:t('无可核实的时间范围','Time range unknown')}</p>
     {t('仅说明返回样本，不能据此推断整个区间。','Returned sample only. Full interval coverage is not established.')}
@@ -36,7 +39,7 @@ export function OrderDetails({order:o,route,label,render,refresh,focus}:{order:O
     lock.current=true;setBusy(true);setNote('');
     try{
       const r=closing?await send('/data-market/resolve',{id:o.id,outcome:action,reference}):await send('/data-market/recover',{id:o.id,redeliver,...(pending&&tx.trim()?{tx:tx.trim()}:{})});
-      if(r.json){setResult(r.json);setCoverage(r.coverage);if(redeliver)setNote(r.delivered?t('已交付原应用','Delivered to original app'):t('未交付应用，请检查许可、授权或数据范围。','App delivery unavailable. Check permissions and data.'))}
+      if(r.json != null){setResult(r.json);setCoverage(r.coverage);if(redeliver)setNote(r.delivered?t('已交付原应用','Delivered to original app'):t('未交付应用，请检查许可、授权或数据范围。','App delivery unavailable. Check permissions and data.'))}
       else if(r.processing)setNote(t('供应商仍在处理中，请稍后补取，无需再次付款。','Still processing. Retrieve later without a new payment.'));
       else if(r.manual)setNote(t('请凭订单号和交易记录联系原供应商补发，不要再次付款。','Contact the provider with the order and transaction IDs. Do not pay again.'));
       else if(r.state==='pending')setNote(t('尚未确认。等待 Base 最终确认，或填写钱包中的交易哈希再核对。','Awaiting Base finality. Check later or supply your transaction hash.'));
@@ -65,6 +68,6 @@ export function OrderDetails({order:o,route,label,render,refresh,focus}:{order:O
         <input required name="reference" autoComplete="off" minLength={3} maxLength={100} placeholder={t('供应商工单号或退款交易号','Case ID or refund transaction')}/>
         <button disabled={busy}>{t('确认并结案','Acknowledge and close')}</button>
       </form></details>}
-    {note&&<p role="status">{note}</p>}<Sample value={coverage}/>{result!=null&&render(result)}
+    {note&&<p role="status">{note}</p>}{result!=null&&render(result)}<Sample value={coverage} licensed={route?.ai} />
   </details>;
 }

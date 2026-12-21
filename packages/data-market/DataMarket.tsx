@@ -3,7 +3,10 @@ import pairs from '../../shared/peers172.json';
 import { Placeholder } from '../../src/ui/Loading';
 import { direct, providers, quoteTarget, type DataOffer, type DataResult } from '../../shared/providers17';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { SavedPurchases,savePurchase } from './SavedPurchases';
+import { SavedPurchases } from './SavedPurchases';
+import { Result } from './Result';
+import { resultInsight } from './result-insights';
+import { label as resultLabel, formatValue } from './result-reader';
 import { OrderDetails,Sample,StorageNote,type Order } from './OrderDetails';
 import { api,ApiError } from '../../src/api';
 import { useLanguage, useText } from '../../src/language';
@@ -161,9 +164,9 @@ function FieldComparison({ first, second }: { first: Receipt; second: Receipt })
         <tbody>
           {keys.map((k) => (
             <tr key={k}>
-              <td>{k}</td>
-              <td>{String(left[k])}</td>
-              <td>{String(right[k])}</td>
+              <td title={k}>{resultLabel(k,t)}</td>
+              <td>{formatValue(k,left[k],t)}</td>
+              <td>{formatValue(k,right[k],t)}</td>
             </tr>
           ))}
         </tbody>
@@ -211,127 +214,6 @@ type Account = {
 };
 type Saved = Record<string, Params>;
 const post = (path: string, body: unknown) => api(path, { method: 'POST', body: JSON.stringify(body) });
-function Result({ value, save, entry }: { value: unknown; save: boolean; entry?:Receipt }) {
-  const t = useText(),
-    [mode, setMode] = useState(0),
-    [status, setStatus] = useState('');
-  const raw = JSON.stringify(value, null, 2),
-    v = (value as { data?: unknown })?.data ?? value;
-  const rows = (Array.isArray(v) ? v : [v]).slice(0, 250).filter((x) => x && typeof x === 'object');
-  const keys = Array.from(new Set(rows.flatMap((row) => Object.keys(row)))).slice(0, 20);
-  const csv = () => {
-    const cell = (v: unknown) => {
-      const x = typeof v === 'object' ? JSON.stringify(v) : String(v ?? '');
-      return '"' + (/^[=+@\-\s]/.test(x) && typeof v === 'string' ? "'" : '') + x.replaceAll('"', '""') + '"';
-    };
-    return [keys, ...rows.map((r) => keys.map((k) => r[k]))].map((line) => line.map(cell).join(',')).join('\r\n');
-  };
-  const [field, select] = useState('');
-  const numbers = keys.filter((k) => rows.length > 1 && rows.every((r) => typeof r[k] === 'number'));
-  const series = rows.map((r) => Number(r[field || numbers[0]])),
-    lo = Math.min(...series),
-    hi = Math.max(...series);
-  return (
-    <div className="dm-result">
-      {Array.isArray(v)&&!v.length&&<p role="status">{t('查询完成，供应商返回 0 条记录。','Query complete. Provider returned zero records.')}</p>}
-      <div className="dm-inline">
-        {[t('表格', 'Table'), t('高级 · JSON', 'Advanced · JSON'), t('曲线', 'Chart')].map((name, i) => (
-          <button
-            key={i}
-            disabled={i === 2 && !numbers.length}
-            aria-pressed={mode === i}
-            onClick={() => setMode(i)}
-          >
-            {name}
-          </button>
-        ))}
-        {save && (
-          <>
-            <button
-              onClick={() =>
-                void navigator.clipboard
-                  .writeText(raw)
-                  .then(() => setStatus(t('已复制', 'Copied')))
-                  .catch(() => setStatus(t('复制失败', 'Copy failed')))
-              }
-            >
-              {t('复制', 'Copy')}
-            </button>
-            <button
-              onClick={() => {
-                try {
-                  if(!entry)return;
-                  savePurchase(entry.result.id,{value,route:entry.row.id,title:entry.row.title,params:entry.state.submitted});
-                  setStatus(t('已保存 24 小时', 'Saved for 24 hours'));
-                } catch {
-                  setStatus(t('空间不足，请下载 JSON，或清理我的查询中的本机副本', 'Download JSON or remove saved copies in History'));
-                }
-              }}
-            >
-              {t('保存到本机', 'Save locally')}
-            </button>
-            {keys.length > 0 && (
-              <a
-                download="coink-preview.csv"
-                href={'data:text/csv;charset=utf-8,' + encodeURIComponent('\uFEFF' + csv())}
-              >
-                {t('导出预览 CSV', 'Preview CSV')}
-              </a>
-            )}
-            <a download="coink.json" href={'data:application/json;charset=utf-8,' + encodeURIComponent(raw)}>
-              {t('下载', 'Download')}
-            </a>
-          </>
-        )}
-        {status}
-      </div>
-      {mode === 0 && keys.length === 0 && <pre>{raw}</pre>}
-      {mode === 0 && keys.length > 0 && (
-        <>
-          <small>{t('预览前 250 行，完整数据见 JSON', 'Up to 250 rows · see JSON for full data')}</small>
-          <table>
-            <thead>
-              <tr>
-                {keys.map((k) => (
-                  <th key={k}>{k}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((r, i) => (
-                <tr key={i}>
-                  {keys.map((k) => (
-                    <td key={k}>{JSON.stringify(r[k])}</td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </>
-      )}
-      {mode === 1 && <pre>{raw}</pre>}
-      {mode === 2 && (
-        <>
-          <select onChange={(e) => select(e.target.value)}>
-            {numbers.map((k) => (
-              <option key={k}>{k}</option>
-            ))}
-          </select>{' '}
-          {lo} – {hi}
-          <svg viewBox="0 0 600 180">
-            <polyline
-              stroke="currentColor"
-              fill="none"
-              points={series
-                .map((v, i) => `${(i * 596) / (series.length - 1) + 2},${175 - ((v - lo) * 170) / (hi - lo || 1)}`)
-                .join(' ')}
-            />
-          </svg>
-        </>
-      )}
-    </div>
-  );
-}
 const labels: Record<string, string> = {
   start: '开始日期',
   from: '起始时间',
@@ -859,8 +741,8 @@ export default function DataMarket({
           {result.readable && row.ai && <InterpretReceipt result={result} open={onAnalyze} />}
         </div>
         {result.storage&&<StorageNote {...result.storage}/>}
-        <Sample value={result.coverage}/>
-        <Result key={result.id} value={result.json} save={row.save} entry={entry} />
+        <Result key={result.id} value={result.json} save={row.save} entry={entry} insight={resultInsight} />
+        <Sample value={result.coverage} licensed={row.ai} />
       </section>
     );
   }
@@ -1077,7 +959,7 @@ export default function DataMarket({
           {pending.history&&<small role="status">{t('正在更新…','Updating…')}</small>}
           {Object.entries(states).map(([id,state])=>state.quote&&state.quote.expires>Date.now()&&<button key={id} onClick={()=>{reset();open();showRow(id)}}>{t('待签名 · ','Awaiting signature · ')}{catalog.find(r=>r.id===id)?.title||id}</button>)}
           {account?.orders.map(o=><OrderDetails key={o.id} order={o} focus={filters.current.get('orderId')===o.id} route={catalog.find(a=>a.id===o.route)} label={stateName(o.state)}
-            render={value=><Result value={value} save={false}/>}
+            render={value=><Result value={value} save={false} route={o.route} insight={resultInsight} />}
             refresh={async state=>{
               if(o.route&&['confirmed','expired','received','refund_reported'].includes(state))patch(o.route,{unknown:false,message:''});
               await request('history');
@@ -1102,7 +984,7 @@ export default function DataMarket({
           ))}
           {account&&!pending.history&&!errors.history&&!account.orders.length&&!account.queries?.length&&<div className="desk-empty">{filters.current.has('orderId')?t('未找到原单，请核对编号或稍后刷新。付款未知时请勿重新签名。','Order not found. Refresh later. Do not sign again while payment is unknown.'):t('没有匹配的记录','No matching history')}</div>}
           {account&&(account.page>1||account.more)&&<div className="market-actions"><button disabled={pending.history||account.page<=1} onClick={()=>turn(account.page-1)}>{t('上一页','Previous')}</button>{account.page}<button disabled={pending.history||!account.more} onClick={()=>turn(account.page+1)}>{t('下一页','Next')}</button></div>}
-          <SavedPurchases catalog={catalog} render={value=><Result value={value} save={false}/>}/>
+          <SavedPurchases catalog={catalog} render={(value,route)=><Result value={value} save={false} route={route} insight={resultInsight} />}/>
         </article>
       ) : compare && pair.length ? (
         <div className="compare2">
