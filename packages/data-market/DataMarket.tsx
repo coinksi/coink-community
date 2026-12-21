@@ -558,12 +558,17 @@ export default function DataMarket({
     } catch (e) {
       patch(id, {
         orderId:e instanceof ApiError&&typeof e.data?.orderId==='string'?e.data.orderId:submitted?quote?.id:undefined,
-        unknown: submitted && !(e instanceof ApiError && [400,403,409].includes(e.status)) || e instanceof ApiError && e.data?.code==='existing_order',
-        message: e instanceof ApiError && (e.status<500||e.data?.code==='paid_no_data') ? e.message : submitted
+        unknown: submitted && !(e instanceof ApiError && [400,403,409].includes(e.status)) || e instanceof ApiError && ['existing_order','provider_access_denied'].includes(e.data?.code),
+        message: e instanceof ApiError && e.data?.code==='provider_access_denied'
+          ? t('供应商拒绝访问。新付款暂停至 ','Provider denied access. New payments paused until ')+new Date(e.data.holdUntil).toLocaleString()+t('。请查看原订单，等待供应商确认恢复。','. Check the order and wait for provider confirmation.')
+          : e instanceof ApiError && ['provider_http_401','provider_http_403'].includes(e.data?.issue)
+          ? t('供应商拒绝访问，请勿重复签名。','Provider denied access. Do not sign again. ')+(e.data.code==='paid_no_data'?t('已确认付款，请查看原订单。','Payment confirmed. Check the order.'):t('系统正在核对扣款状态。','Checking payment status.'))
+          : e instanceof ApiError && (e.status<500||e.data?.code==='paid_no_data') ? e.message : submitted
           ? t('付款待核对，请先查看我的查询', 'Check payment history before retrying')
           : walletIssue(e)==='WALLET_REJECT' ? t('已取消签名，未付款','Signature cancelled. No payment.') : String((e as Error).message),
       });
     } finally {
+      if(submitted)void request('history');
       locks.current.delete(id);
       patch(id, { busy: false });
     }
@@ -596,12 +601,26 @@ export default function DataMarket({
       if(loads.current[part]!==version)return;
       if(part==='catalog')load(data.routes);
       else if(part==='providers')configure(data.credentials);
-      else access(data);
+      else {
+        access(data);
+        for(const o of (data as Account).orders){
+          if(o.route&&states[o.route]?.orderId===o.id&&['expired','confirmed','received','refund_reported'].includes(o.state)){
+            patch(o.route,{unknown:false,message:''});
+          }
+        }
+      }
       report(old=>({...old,[part]:false}));
     }catch{if(loads.current[part]===version)report(old=>({...old,[part]:true}))}
     finally{if(loads.current[part]===version)setPending(old=>({...old,[part]:false}))}
   };
   const refresh=async()=>{await Promise.all([request('catalog'),request('providers'),request('history')])};
+  useEffect(()=>{
+    if(!account?.unresolved)return;
+    const sync=()=>{if(!document.hidden&&!pending.history)void request('history')};
+    const timer=setInterval(sync,30000);
+    document.addEventListener('visibilitychange',sync);
+    return ()=>{clearInterval(timer);document.removeEventListener('visibilitychange',sync)};
+  },[account?.unresolved,pending.history]);
   function historyPage(id?:string){
     filters.current=new URLSearchParams(id?{orderId:id}:{});
     changeKey(n=>n+1);showResults(false);page('orders');void request('history');
@@ -712,7 +731,7 @@ export default function DataMarket({
     const nav=marketNav.current, item=nav?.querySelector<HTMLElement>('button[aria-pressed=true]');
     if(nav && item && nav.scrollWidth>nav.clientWidth) nav.scrollLeft=item.offsetLeft-(nav.clientWidth-item.offsetWidth)/2;
   },[view,compare]);
-  const stateName=(v:string)=>({received:t('已确认补发','Received'),refund_reported:t('用户已确认退款','Refund acknowledged'),pending:t('等待确认','Pending'),confirmed:t('已确认','Confirmed'),paid_no_data:t('已支付，等待数据','Paid · awaiting data'),failed:t('失败','Failed'),ok:t('成功','Success'),success:t('成功','Success'),rejected:t('已拒绝','Rejected'),expired:t('已过期','Expired')} as Record<string,string>)[v]??v;
+  const stateName=(v:string)=>({received:t('已确认补发','Received'),refund_reported:t('用户已确认退款','Refund acknowledged'),pending:t('付款待核对','Checking payment'),confirmed:t('已确认','Confirmed'),paid_no_data:t('已支付，等待数据','Paid · awaiting data'),failed:t('失败','Failed'),ok:t('成功','Success'),success:t('成功','Success'),rejected:t('已拒绝','Rejected'),expired:t('已过期','Expired')} as Record<string,string>)[v]??v;
   const filterKey = JSON.stringify([q, provider, group, type, method, max, only, pageSize, order]);
   useEffect(() => {
     go(0);
