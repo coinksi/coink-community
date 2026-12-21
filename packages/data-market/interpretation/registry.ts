@@ -94,6 +94,30 @@ function rangeLabel(id:string,name:string,definition:string){
     age?'币龄 '+(age[1]==='between '?'':age[1]==='less than '?'小于 ':'超过 ')+age[2].replace(/ days?/g,'天').replace(/ weeks?/g,'周').replace(/ months?/g,'个月').replace(/ years?/g,'年').replace(' to ','–').replace(' and less than ','且小于 '):'';
   if (band) return band+' · '+metric+(name.endsWith('_percent')?'占比':'');
 }
+const statusLabels:Record<string,[string,string]>={
+  '1':['成功','Success'],'0':['系统错误','System error'],'-2':['请求过于频繁','Rate limit reached'],
+  '-3':['API 密钥无效','Invalid API key'],'-4':['未订阅或套餐过期','Subscription missing or expired'],
+  '-5':['未授权该时间级别','Interval unavailable on this plan'],'-6':['未授权该接口','Endpoint not included'],
+  '-7':['超过允许的时间范围','Requested range exceeds plan limits'],
+};
+// SiftingIO's SEC and XBRL definitions apply only to documented properties of
+// these filings, never to like-named fields in quotes or economic releases.
+const filings:Record<string,[string,string,string]>={
+  cik:['申报主体编号','SEC 注册主体标识，用于区分同名公司。','SEC identifier of the reporting entity.'],
+  accession:['申报编号','对应一份 SEC 申报文件，可用于查询该次申报的详情。','SEC accession number identifying a particular filing.'],
+  form:['申报表类型','按 SEC 的表格类型区分年报、季报及临时公告等。','SEC filing form type, such as 10-K, 10-Q or 8-K.'],
+  filed_at:['申报日期','该文件向 SEC 申报的日期，不是财报的会计期末。','Filing date, not the end of the reported period.'],
+  period_end:['报告期末','该次披露对应的报告期截止日，不代表消息首次可见时间。','End of the reported period, not the publication date.'],
+  primary_document_url:['申报文件原文','该次申报的主要文件地址。','URL of the primary filing document.'],
+  archive_url:['原始档案目录','该次申报在 EDGAR 的归档目录。','EDGAR archive for this filing.'],
+  section:['章节','供应商提取的申报文件章节标识。','Section of the filing extracted by the provider.'],
+  content:['章节正文','供应商从申报文件提取的文字，其他章节可能另行返回。','Text extracted from the selected filing section.'],
+  taxonomy:['分类标准','用于区分不同 XBRL 报告标准中的同名科目。','XBRL taxonomy identifying the reporting vocabulary.'],
+  concept:['财务科目','XBRL 科目标识；比较时需同时核对报告期和计量单位。','XBRL concept. Compare only after checking period and unit.'],
+  unit:['申报单位','该项申报数值的单位，不统一换算为美元。','Measurement unit as filed; no currency conversion.'],
+  fiscal_year:['财年','申报所采用的财务年度，可能与自然年不同。','Fiscal year of the filing; not necessarily the calendar year.'],
+  fiscal_period:['财务期间','公司申报使用的会计期间标记。','Fiscal period designation used in the filing.'],
+};
 const metricNotes: Record<string,string> = {
   netflow_total:'本窗口流入总量减去流出总量。',datetime:'按供应商的 UTC 时间标记。',blockheight:'该笔观测对应的区块高度。',
   inflow_top10:'本窗口金额最大的十笔流入之和。',outflow_top10:'本窗口金额最大的十笔流出之和。',
@@ -133,6 +157,31 @@ export function describeField(rule:EndpointInterpretationRule|undefined,path:str
     description=def.definition||'';
     unit=def.unit;
     if(rule?.provider==='sifting')description=sift(rule.path,name,zh)||description;
+    if(rule?.provider==='coinank' && rule.url.startsWith('https://api-cn.doc.coinank.com/') && key==='code'){
+      const meaning=own(statusLabels,String(value));
+      if(value!=null && !meaning)return {label:title,description:zh?'未收录的响应码，保留原值。':'Unlisted response code.',display:undefined,unit:undefined,verified:false};
+      description=(zh?'供应商请求结果，非付款状态。':'Request status, not payment status. ')+Object.entries(statusLabels).map(([k,v])=>k+': '+v[zh?0:1]).join(' · ');
+      display=meaning?.[zh?0:1];
+    }
+    if(rule?.provider==='sifting' && (rule.path.startsWith('/v1/fnd/stocks/') || rule.path.startsWith('/v1/fnd/filers/'))){
+      const field=own(filings,name);
+      if(field){if(zh)title=field[0];if(!description)description=field[zh?1:2];}
+    }
+    if(rule?.provider==='cryptoquant' && !description){
+      if(key==='result.window' && rule.params.window?.definition)
+        description=(zh?'本次查询使用的时间窗口。':'Time window for this response. ')+rule.params.window.definition;
+      if(key.startsWith('result.data.*.')){
+        if(rule.id==='v17-219' && ['apparent_demand','apparent_demand_1y'].includes(name)){
+          unit='BTC';description=(zh?'一年以上未移动的供应变化，经区块奖励调整后滚动求和。':'')+rule.definition;
+        }
+        if(rule.id==='v17-221' && name==='mvrv_ratio_zscore'){
+          if(zh)title='MVRV 标准分数';description=zh?concepts['bitcoin-mvrv-z-score']:rule.definition;
+        }
+        if(rule.id==='v17-222' && name.startsWith('realized_price_') || rule.id==='v17-224' && name==='nupl_1m_3m' ||
+           rule.id==='v17-226' && name==='amount_null_data' || rule.id==='v17-228' && name==='pnl_index' ||
+           rule.id==='v17-229' && name==='bull_bear_indicator')description=rule.definition;
+      }
+    }
     if(zh && rule?.provider==='coinank' && /^[\p{Script=Han}0-9A-Za-z%（）() ]{2,14}$/u.test(description) && /[\p{Script=Han}]/u.test(description))title=description;
     if(rule?.provider==='cryptoquant' && def.definition){
       const contradiction=name==='inflow_top10' && description.includes('flowing out') ||

@@ -387,7 +387,10 @@ export function dataMarket(
               : '上游不可用 / Upstream HTTP ' + r.status,
         );
       }
-      const json = await readJson(r,2000000,true);
+      // Full XBRL bundles can exceed 5 MB after decompression. Use the same
+      // bounded size as the corresponding pay-per-call response.
+      const bundle=a.source==='SiftingIO' && a.path==='/v1/fnd/stocks/{ticker}/financials';
+      const json = await readJson(r,bundle?8000000:2000000,true);
       const credential=(target.headers.Authorization??target.headers.apikey??target.headers['X-API-Key']??'').replace(/^Bearer /,'');
       if(credential&&(JSON.stringify(json).includes(credential)||originals.get(json)?.text.includes(credential)))throw Error('供应商响应包含敏感信息 / Sensitive provider response');
       assertRequestAccess();
@@ -411,7 +414,7 @@ export function dataMarket(
         readings.set(result, { path: id, owner: who, expires: at + 600000, data, coverage });
       const out = { id: result, at, json, original:originals.get(json), coverage, readable: readings.has(result) };
       status = 'ok';
-      if (current.save && cache.size < 20) cache.set(key, { until: at + 15000, result: out });
+      if (!bundle && current.save && cache.size < 20) cache.set(key, { until: at + 15000, result: out });
       return out;
     } finally {
       running.delete(key);
