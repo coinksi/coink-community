@@ -49,6 +49,9 @@ test('short reads, invalid JSON and oversize responses cannot become a valid rec
   await assert.rejects(readJson(new Response('{"data":')),/Incomplete/);
   await assert.rejects(readJson(new Response('{"data":[]}'),3),/Incomplete/);
   await assert.rejects(readJson(new Response('<html>error'),100,true),/Incomplete/);
+  await assert.rejects(readJson(new Response('Service unavailable'),100,true),/Incomplete/);
+  const csv='asset,amount\nABC,0.00100';
+  assert.deepEqual(await readJson(new Response(csv,{headers:{'content-type':'text/csv'}}),100,true),{content:csv});
 });
 
 test('distribution columns follow route-specific definitions and suspend conflicting claims',async()=>{
