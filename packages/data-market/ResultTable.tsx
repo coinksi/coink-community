@@ -63,8 +63,12 @@ function Cell({rule, path, value, name, open}: Field & {open: Navigate}) {
   const raw = String(value);
   const info = describeField(rule, path, value, lang);
   const field = path.at(-2) === 'factorDirections' || path.at(-2) === 'factor_directions' ? 'factorDirections' : name;
-  const display = info.display || formatValue(field, value, t);
-  const text = <span className="result-text">{display}{info.unit && ' ' + info.unit}
+  // Time conversion belongs to the endpoint rule: a digit count is not a unit.
+  const direction = /^(?:side|position_?side|factorDirections)$|(?:bias|direction)$/i.test(field);
+  const translated = info.verified && (direction || /^rank_?by$/i.test(field) || typeof value === 'boolean');
+  const display = info.display ?? (translated ? formatValue(field,value,t) : raw);
+  const text = <span className="result-text" data-bias={direction && info.verified ? raw.toLowerCase() : undefined}>
+    {display}{info.unit && ' ' + info.unit}
     {display !== raw && <code>{raw}</code>}</span>;
   return raw.length > 240 || raw.includes('\n')
     ? <details className="result-long"><summary>{t('展开全文', 'Read full text')} · {raw.length}</summary>{text}</details>
@@ -145,7 +149,7 @@ export function ResultTable({result, rule, open, at, change}: GroupProps & PageP
             const empty = !Object.keys(row).length;
             return <tr key={index}>
               <td>{index + 1}{empty && (Array.isArray(data[index]) ? ' · []' : ' · {}')}</td>
-              {columns.map(name => <td key={name} data-bias={name === 'bias' && typeof row[name] === 'string' ? row[name] : undefined}>
+              {columns.map(name => <td key={name}>
                 {Object.hasOwn(row,name)
                   ? <Cell rule={rule} path={fieldPath(index,name)} name={name} value={row[name]} open={open}/>
                   : <small>{t('未返回', 'Not supplied')}</small>}

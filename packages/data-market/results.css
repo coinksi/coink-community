@@ -45,8 +45,8 @@
   & .result-scroll td .result-text { word-break: normal; overflow-wrap: break-word; }
   & .result-scroll td .result-text code { overflow-wrap: break-word; }
   & .result-scroll th:first-child { z-index: 2; }
-  & .result-scroll td[data-bias=bullish] { color: var(--green); }
-  & .result-scroll td[data-bias=bearish] { color: var(--red); }
+  & .result-text[data-bias=bullish] { color: var(--green); }
+  & .result-text[data-bias=bearish] { color: var(--red); }
   & .dm-inline { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
 }
 @media (pointer:coarse) {
