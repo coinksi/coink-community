@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { useText } from '@coink/ui/language';
 import type { DataResult } from '../../shared/providers17';
 import { ApiError, send } from '../../src/api';
+import { onAccountSessionChange, onStorageScopeChange } from '@coink/local-storage/storage';
 import { label } from './result-reader';
 
 type Props = { result: DataResult; compare?: DataResult; open: (s: string) => void };
@@ -9,6 +10,78 @@ type Scope = 'all' | 'subset' | 'compare';
 const expires = (receipt: DataResult) => receipt.at + 600_000;
 const usable = (receipt: DataResult, now: number) => receipt.readable && !!receipt.id &&
   receipt.coverage?.rows !== 0 && now < expires(receipt);
+
+// Only the last explicit click can reach the model. Keep the grant in memory
+// while Workspace mounts; never replay a consumed grant on a later activation.
+let cancelHandoff: (() => void) | undefined;
+function prepareHandoff() {
+  cancelHandoff?.();
+  const controller = new AbortController();
+  const {signal} = controller;
+  const origin = location.href;
+  const cancel = () => controller.abort();
+  cancelHandoff = cancel;
+  const offScope = onStorageScopeChange(cancel);
+  const offSession = onAccountSessionChange(cancel);
+  const navigation = (window as Window & {navigation?: EventTarget}).navigation;
+  window.addEventListener('popstate', cancel, {signal});
+  window.addEventListener('pagehide', cancel, {signal});
+  let opening = false;
+  navigation?.addEventListener('currententrychange', () => {
+    if (!opening) cancel();
+    opening = false;
+  }, {signal});
+  signal.addEventListener('abort', () => {
+    offScope();
+    offSession();
+    if (cancelHandoff === cancel) cancelHandoff = undefined;
+  });
+  function deliver(id: string, open: Props['open'], expiry: number) {
+    if (signal.aborted || location.href !== origin || Date.now() >= expiry) return cancel();
+    const deadline = Math.min(expiry, Date.now() + 6000);
+    let destination = '';
+    let frame = 0;
+    const timer = window.setTimeout(cancel, deadline - Date.now());
+    const selector = '.d17-ai:not([hidden]):not(.minimized) .assistant-panel';
+    const existing = document.querySelector('.d17-ai:not([hidden]) .assistant-panel');
+    let announced = !!existing;
+    function ready() {
+      if (signal.aborted || location.href !== destination || Date.now() >= deadline) return cancel();
+      const pane = document.querySelector('.d17-ai');
+      if (pane?.closest('[hidden]') || pane?.classList.contains('minimized')) return cancel();
+      const panel = document.querySelector(selector);
+      if (!panel || !announced) return;
+      // Consume first, including busy, paused and quota-blocked panels. Never
+      // start a model request later merely because the composer becomes usable.
+      cancel();
+      if (document.hidden || !panel.querySelector('.composer textarea') || panel.querySelector('.rd-running')) return;
+      window.dispatchEvent(new CustomEvent('coink:interpret', {detail:id}));
+    }
+    function schedule() {
+      if (!frame) frame = requestAnimationFrame(() => { frame = 0; ready(); });
+    }
+    // Workspace may announce itself before its portal host exists. Observe only
+    // the desk until that host appears. A visible floating pane emits no new event.
+    const observer = new MutationObserver(schedule);
+    const desk = document.querySelector('.d17-stack');
+    if (desk) observer.observe(desk,{subtree:true,childList:true,attributes:true,attributeFilter:['hidden','class']});
+    signal.addEventListener('abort', () => {
+      clearTimeout(timer);
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+    });
+    window.addEventListener('coink:show-ai', () => { announced = true; schedule(); }, {signal});
+    try {
+      opening = true;
+      open('');
+      opening = false;
+      destination = location.href;
+      if (!/^\/(ai|chart)\/?$/.test(location.pathname)) return cancel();
+      if (existing) schedule();
+    } catch (error) { cancel(); throw error; }
+  }
+  return {cancel, deliver, signal};
+}
 
 export function InterpretSelection({result, compare, open}: Props) {
   const other = compare?.id === result.id ? undefined : compare;
@@ -27,7 +100,7 @@ function Selection({result, compare, open}: Props) {
   const [market, includeMarket] = useState(false);
   const [error, notify] = useState('');
   const [busy, wait] = useState(false);
-  const pending = useRef<symbol | null>(null);
+  const pending = useRef<ReturnType<typeof prepareHandoff> | null>(null);
   const {coverage} = result;
   const count = coverage?.rows ?? 0;
   const fields = coverage?.fields ?? [];
@@ -51,9 +124,10 @@ function Selection({result, compare, open}: Props) {
     const timer = setTimeout(() => tick(Date.now()), Math.max(0,deadline - Date.now()) + 1);
     return () => clearTimeout(timer);
   }, [now, result.at, compare?.at]);
-  useEffect(() => () => { pending.current = null; }, []);
+  useEffect(() => () => { pending.current?.cancel(); pending.current = null; }, []);
 
   function toggle() {
+    pending.current?.cancel();
     pending.current = null;
     wait(false);
     notify('');
@@ -70,7 +144,7 @@ function Selection({result, compare, open}: Props) {
       return false;
     }
     if (!fresh()) return;
-    const request = Symbol();
+    const request = prepareHandoff();
     pending.current = request;
     notify('');
     wait(true);
@@ -88,11 +162,12 @@ function Selection({result, compare, open}: Props) {
           ...(comparing ? {compare:compare!.id} : limited ? {from,to,fields:selected} : {}),
         });
         if (pending.current !== request) return;
-        if (!fresh()) { pending.current = null; wait(false); return; }
+        if (request.signal.aborted || !fresh()) { request.cancel(); pending.current = null; wait(false); return; }
         if (typeof receipt?.id !== 'string' || !receipt.id.trim()) throw new Error('Missing selection');
         id = receipt.id;
       } catch (e) {
         if (pending.current !== request) return;
+        request.cancel();
         pending.current = null;
         wait(false);
         notify(e instanceof ApiError && e.status === 413 && comparing
@@ -105,8 +180,7 @@ function Selection({result, compare, open}: Props) {
     pending.current = null;
     wait(false);
     expand(false);
-    open('');
-    window.dispatchEvent(new CustomEvent('coink:interpret', {detail:id}));
+    request.deliver(id, open, deadline);
   }
 
   const deadline = comparing && compare ? Math.min(expires(compare), expires(result)) : expires(result);
