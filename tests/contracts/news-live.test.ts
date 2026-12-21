@@ -9,6 +9,7 @@ const item=(id:number)=>({id,time:new Date(now-10000+id).toISOString(),title:'Re
 test('live event revises both feeds and is visible to research before REST expires',async()=>{
   const wire=new WireService('',async input=>Response.json(String(input).includes('eqn.news')?{items:[]}:{data:[item(1)]}),()=>now);
   await wire.list('latest');
+  assert.equal((await wire.page('latest','time')).data[0].key,'report-1');
   const rows=newsList({data:[{...item(2),event:{id:7,sources:2}}]},'latest',now);
   assert.equal(rows[0].sentiment,'down');assert.equal(rows[0].truncated,true);
   wire.ingest(rows);wire.revise('event-7',3,'New title');

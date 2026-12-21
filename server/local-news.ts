@@ -24,7 +24,7 @@ export function mountLocalNews(app:Application,wire:WireService,workspace:string
     const frame='data: '+JSON.stringify(packet)+'\n\n';
     for(const res of listeners)if(res.writableLength>1500000)res.end();else res.write(frame);
   };
-  const stop=()=>{job?.abort();job=undefined;states.latest=states.equation=false};
+  const stop=()=>{wire.connected(false);job?.abort();job=undefined;states.latest=states.equation=false};
   function start(){
     if(!token||job||!listeners.size)return;
     job=new AbortController();const signal=job.signal;
@@ -51,6 +51,7 @@ export function mountLocalNews(app:Application,wire:WireService,workspace:string
         await readEvents(response,scope,(_name,_id,p)=>{
           if(p.states){
             states.latest=p.states.latest===true;reason=states.latest?'':'offline';
+            wire.connected(states.latest);
             if(states.latest)equation();else disable();emit(status());return;
           }
           if(!states.latest)return;
@@ -62,7 +63,7 @@ export function mountLocalNews(app:Application,wire:WireService,workspace:string
         });
       }catch{reason='offline'}finally{
         clearTimeout(timeout);attempt.abort();disable();
-        if(!signal.aborted){states.latest=false;emit(status());setTimeout(()=>{if(!signal.aborted)void run()},delay).unref()}
+        if(!signal.aborted){wire.connected(false);states.latest=false;emit(status());setTimeout(()=>{if(!signal.aborted)void run()},delay).unref()}
       }
     };
     void run();

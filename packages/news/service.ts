@@ -108,6 +108,8 @@ async function readJson(response:Response) {
 /** Per-app bounded cache. Only list/search may use a key; anonymous details have a separate quota. */
 export class WireService {
   // Short live window, not a durable archive. Keep report versions separate for historical cutoffs.
+  private active=false;
+  connected(on:boolean){this.active=on}
   private recent = new Map<string, Story>();
   ingest(rows: Story[]) {
     for (const s of rows) {
@@ -156,7 +158,8 @@ export class WireService {
         !important && boundary && (!before?.startsWith('older:') || raw.has_more===true) ? 'older:'+boundary : '';
       return {rows,next:next||undefined};
     });
-    return {...meta,next:page.next,data:before?page.rows:this.combine(feed,page.rows,sort,count)};
+    const data=before?page.rows:this.combine(feed,page.rows,sort,count);
+    return {...meta,next:page.next,data:important?data.filter(s=>s.time>=this.clock()-86400000):data};
   }
   private equationHead='';
   async equationChanges() {
@@ -180,7 +183,7 @@ export class WireService {
   }
   async catchUp(id:string) {
     const url=new URL(news+'news'); url.searchParams.set('since_id',id);url.searchParams.set('limit','200');
-    return this.request(url,true,json=>reports(row(json).data));
+    return this.request(url,true,json=>reports(row(json).data),true);
   }
   private cache = new Map<string,Entry>();
   private inflight = new Map<string,Promise<WireResult<unknown>>>();
@@ -216,15 +219,8 @@ export class WireService {
       const page = await this.search(feed, query, sort);
       return {checked:page.checked, stale:page.stale, data:page.data.slice(0,limit)};
     }
-    const url = new URL(feed==='equation' ? equation : news + 'news');
-    url.searchParams.set('limit',String(feed==='important'&&sort==='importance'?100:limit));
-    if (feed==='important') url.search += '&hours=24&importance=2'+(sort==='importance'?'&sort=sources':'');
-    const result=await this.request(url, feed!=='equation', json=>newsList(json,feed,this.clock(),sort,feed==='important'?100:limit));
-    // The rolling window advances during cache hits, upstream 304s and outages.
-    result.data=this.combine(feed,result.data,sort,feed==='important'?100:limit);
-    if(feed!=='important')return result;
-    const cutoff=this.clock()-86_400_000;
-    return {...result,data:result.data.filter(item=>item.time>=cutoff).sort(compareStories(sort)).slice(0,limit)};
+    const result=await this.page(feed,sort);
+    return {data:result.data.slice(0,limit),checked:result.checked,stale:result.stale};
   }
   detail(key:string) {
     if (!wireKey.test(key)) throw new WireUnavailable(0,400);
@@ -245,7 +241,7 @@ export class WireService {
       const url=new URL(news+'news');
       url.searchParams.set('symbol',asset);url.searchParams.set('limit',String(limit));url.searchParams.set('hours',String(hours));
       if(cursor)url.searchParams.set('cursor',cursor);
-      const result=await this.request(url,false,json=>({rows:reports(row(json).data).slice(0,limit),next:text(row(json).next_cursor,512)})).catch(()=>undefined);
+      const result=await this.request(url,true,json=>({rows:reports(row(json).data).slice(0,limit),next:text(row(json).next_cursor,512)}),!this.active && page===0).catch(()=>undefined);
       if(!result||result.stale){incomplete?.();break;}
       const {rows,next}=result.data;
       items.push(...rows.filter(r=>r.time>=from-86400000&&r.time<=to+3600000));
@@ -255,7 +251,7 @@ export class WireService {
     }
     // Include Equation as well as reports that arrived after the last REST cache fill.
     const eq=new URL(equation); eq.searchParams.set('coin',asset);eq.searchParams.set('limit','50');
-    const extra=await this.request(eq,false,json=>reports(row(json).items,true)).catch(()=>undefined);
+    const extra=await this.request(eq,false,json=>reports(row(json).items,true),true).catch(()=>undefined);
     if(!extra || extra.stale)incomplete?.();
     else {
       if(extra.data.length===50 && extra.data.at(-1)!.time>from)incomplete?.();
@@ -270,9 +266,9 @@ export class WireService {
     }
     return [...unique.values()].sort(compareStories('time'));
   }
-  private async request<T>(url:URL, keyed:boolean, parse:(input:unknown)=>T):Promise<WireResult<T>> {
+  private async request<T>(url:URL, keyed:boolean, parse:(input:unknown)=>T, refresh=false):Promise<WireResult<T>> {
     const key = url.href, cached = this.cache.get(key), now = this.clock();
-    if (cached && now-cached.checked < 29_000) return {data:cached.data as T,checked:cached.checked,stale:false};
+    if (!refresh && cached && now-cached.checked < 29_000) return {data:cached.data as T,checked:cached.checked,stale:false};
     const pending = this.inflight.get(key);
     if (pending) return pending as Promise<WireResult<T>>;
     const auth = keyed && this.token.trim(), pool = url.host+(auth?':private':':public');
