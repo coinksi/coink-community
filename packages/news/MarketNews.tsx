@@ -124,10 +124,12 @@ export function useWire<T>(url: string, version = 0, interval = 30000) {
     void refresh();
     document.addEventListener('visibilitychange', refresh);
     window.addEventListener('online',refresh);
+    window.addEventListener('coink-news-change',refresh);
     return () => {
       cancel();
       document.removeEventListener('visibilitychange', refresh);
       window.removeEventListener('online',refresh);
+      window.removeEventListener('coink-news-change',refresh);
     };
   }, [url, version, interval]);
   useEffect(() => {

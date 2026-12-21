@@ -1,5 +1,10 @@
 # CoinK Community
 
+## 1.10.2 · 2026-12-22
+
+- Add on-demand feed history, event summaries, provider sentiment and perpetual chart links.
+- Keep standalone polling by default. Optional approved news credentials enable live updates when available. Research snapshots respect publication cutoffs.
+
 ## 1.10.0 · 2026-12-21
 
 - Restore access to oversized local workspaces, isolate reminder write failures and store preference changes separately. Back up the new sidecars alongside existing data.
