@@ -3,6 +3,7 @@ import { useLanguage, useText } from '@coink/ui/language';
 import { savePurchase } from './SavedPurchases';
 import { chartFields, describe, fullCsv, label, pointer, readResult, tableCsv, type ReadResult } from './result-reader';
 import { Metadata, ResultTable } from './ResultTable';
+import { inspectReport } from './interpretation/completeness';
 import { parsePayload } from './interpretation/parser';
 import { loadRule } from './interpretation/registry';
 import './results.css';
@@ -62,6 +63,34 @@ function Chart({result, fields}: {result: ReadResult; fields: string[]}) {
 type Frame = {path: string[]; value: unknown; page: number; chunk: number};
 type Rule = Awaited<ReturnType<typeof loadRule>>;
 
+function AuditDetails({audit}: {audit: ReturnType<typeof inspectReport>}) {
+  const t = useText();
+  const {completeness: counts, coverage} = audit;
+  const lists = [
+    [t('含义未核实', 'Unverified meanings'),coverage.unknown],
+    [t('未返回的必填字段', 'Missing required fields'),coverage.absent],
+    [t('类型或枚举有变化', 'Changed types or values'),coverage.changed],
+  ] as const;
+  return <>
+    {!counts.accessible && <strong role="alert">{t('部分内容无法在数据视图中核对，请检查原文。',
+      'Some values could not be checked in the data view. Review the original response.')}</strong>}
+    <details className="market-sample">
+      <summary>{t('本次数据与字段解释核对', 'Response and field checks')}</summary>
+      <div>{t('数据视图：', 'Data view: ')}{counts.accessible ? t('本次解析内容均可查看', 'All parsed content is accessible')
+        : t('需检查原文', 'Check original')}
+        {' · '}{counts.fields} {t('个对象字段','object fields')} · {counts.elements} {t('个数组元素','array elements')}
+        {' · '}{counts.leaves} {t('个末级值','leaf values')}</div>
+      <div>{t('解释覆盖：已核实路径 ', 'Definitions: verified paths ')}{coverage.defined}</div>
+      {lists.map(([title,paths]) => <div key={title}>
+        {title} · {paths.length}
+        {paths.length > 0 && <pre>{paths.join('\n')}</pre>}
+      </div>)}
+      <small>{t('路径中的 * 代表归并后的数字下标。仅核对本次响应，不代表供应商已返回全部历史数据。',
+        'An asterisk groups numeric indices. This checks the current response only, not full provider history.')}</small>
+    </details>
+  </>;
+}
+
 export function Result({value, original, save, entry, route}: ResultProps) {
   const t = useText(), lang = useLanguage();
   const id = entry?.row.id ?? route;
@@ -81,6 +110,11 @@ export function Result({value, original, save, entry, route}: ResultProps) {
     try { return {value:parsePayload(value,original), failed:false}; }
     catch { return {value:original?.text ?? value, failed:true}; }
   },[value,original?.text,original?.format]);
+  const audit = useMemo(() => {
+    if (source.failed) return null;
+    try { return inspectReport(source.value,rule); }
+    catch { return null; }
+  }, [source,rule]);
   const initial = useMemo<Frame[]>(() => [{path: [], value:source.value, page:0, chunk:0}], [source,id]);
   const [view, setView] = useState({initial, frames:initial});
   const frames = view.initial === initial ? view.frames : initial;
@@ -133,6 +167,8 @@ export function Result({value, original, save, entry, route}: ResultProps) {
       <small>{t('数据范围：仅本次返回。翻页和展开都在本机完成。向供应商另查后续页可能需付费或消耗配额。',
         'Scope: this response only. Paging and expanding are local. Requesting additional pages from the provider may cost money or quota.')}</small>
       {source.failed && <strong>{t('格式无法解析，已保留原始内容。','Unsupported format. Original content retained.')}</strong>}
+      {!source.failed && ready && (audit ? <AuditDetails audit={audit}/> :
+        <strong role="alert">{t('本次核对未完成，请检查原文。','Checks unavailable. Review the original response.')}</strong>)}
     </div>
     <div className="dm-inline">
       {[markdown ? 'Markdown' : t('数据','Data'), t('原文','Original') + ' · ' + format.toUpperCase(), t('曲线','Chart')].map((name,i) =>
