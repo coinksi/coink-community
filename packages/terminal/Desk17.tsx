@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { ArrowUpRight, ChevronDown, Maximize2, Minimize2, Minus, X } from 'lucide-react';
+import { ArrowUpRight, ChevronDown, ChevronsDown, Maximize2, Minimize2, Minus, X } from 'lucide-react';
 import { getScopedItem, setScopedItem } from '../../src/storage';
 import { useText } from '../../src/language';
+import type { NewsWindowSummary } from '@coink/news/Feeds17';
 import './mobile-workspace.css';
+import './news-window.css';
 export type Route = 'chart' | 'news' | 'data' | 'ai';
 export const routes = ['chart', 'data', 'news', 'ai'] as const;
 export function pathRoute(): Route {
@@ -197,23 +199,26 @@ export function Surface({
   desk,
   label,
   children,
+  summary,
 }: {
   id: Route;
   desk: Desk;
   label: string;
-  children: ReactNode;
+  children: ReactNode | ((minimized: boolean) => ReactNode);
+  summary?: NewsWindowSummary;
 }) {
+  const news = id === 'news';
   const t = useText(),
     { key, d } = geometry(id),
     [rect, move] = useState<typeof d>(() => {
       try {
         const saved = JSON.parse(getScopedItem(key) || 'null');
         if (saved && [saved.x, saved.y, saved.w, saved.h].every(Number.isFinite))
-          return innerWidth <= 768 ? saved : fit(saved);
+          return news || innerWidth <= 768 ? saved : fit(saved);
       } catch {}
       return innerWidth <= 768 ? d : fit(d);
     }),
-    [max, zoom] = useState(() => flag(key + ':max')),
+    [max, zoom] = useState(() => !news && flag(key + ':max')),
     [min, fold] = useState(() => desk.floating.includes(id) && flag(key + ':min')),
     drag = useRef<{ pointer: number; x: number; y: number; size: boolean; p: typeof rect } | undefined>(
       undefined,
@@ -227,7 +232,7 @@ export function Surface({
         fold(false);
       },
       resize = () => {
-        if (innerWidth > 768) move((r) => fit(r));
+        if (!news && innerWidth > 768) move((r) => fit(r));
       };
     const stack = document.querySelector('.d17-stack');
     const observer = new ResizeObserver(resize);
@@ -239,7 +244,7 @@ export function Surface({
       window.removeEventListener('resize', resize);
       window.removeEventListener('coink:reset-floats', reset);
     };
-  }, [id]);
+  }, [id, news]);
   useEffect(() => {
     const restore = (e: Event) => {
       if ((e as CustomEvent).detail === id) fold(false);
@@ -266,6 +271,7 @@ export function Surface({
     if (
       e.button !== 0 ||
       drag.current ||
+      (size && min) ||
       (e.target as HTMLElement).closest('button') ||
       (max && !min) ||
       innerWidth <= 768 ||
@@ -297,6 +303,12 @@ export function Surface({
           p = a.p,
           x = p.x + dx,
           y = p.y + dy;
+        if (news) {
+          move(a.size
+            ? { ...p, w: Math.max(335, Math.min(innerWidth, p.w + dx)), h: Math.max(165, Math.min(usableHeight(), p.h + dy)) }
+            : { ...p, x, y });
+          return;
+        }
         move(
           fit(
             a.size
@@ -314,11 +326,23 @@ export function Surface({
       }}
     >
       <header onPointerDown={(e) => start(e)}>
-        <strong>{label}</strong>
+        <strong>{news && min && !full ? summary?.label ?? label : label}</strong>
+        {news && min && !full && (
+          <span className="d17-news-summary" title={summary?.text || undefined}>{summary?.text || t('等待本频道更新…', 'Waiting for an update…')}</span>
+        )}
         {full ? (
           <button className={id === 'ai' ? '' : 'd17-wide'} onClick={() => desk.navigate(id, true)}>
             {t('浮窗看盘', 'Float on chart')}
           </button>
+        ) : news ? (
+          <>
+            <button type="button" title={min ? t('还原浮窗', 'Restore window') : t('最小化为一行摘要', 'Minimize to one line')} onClick={() => fold(!min)}>
+              {min ? <ChevronsDown size={16} /> : <Minus size={15} />}
+            </button>
+            <button type="button" title={t('最大化到独立页面', 'Maximize to full page')} onClick={() => desk.navigate(id)}>
+              <Maximize2 size={15} />
+            </button>
+          </>
         ) : (
           <>
             <button title={min ? t('还原', 'Restore') : t('最小化', 'Minimize')} onClick={() => fold(!min)}>
@@ -348,7 +372,7 @@ export function Surface({
           <X size={16} />
         </button>
       </header>
-      <div className="d17-body">{children}</div>
+      <div className="d17-body">{typeof children === 'function' ? children(min && !full) : children}</div>
       {!full && !max && <span className="grip" onPointerDown={(e) => start(e, true)} />}
     </section>
   );

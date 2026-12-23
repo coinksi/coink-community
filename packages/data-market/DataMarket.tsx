@@ -1,14 +1,24 @@
+import { nextSoso, sosoDefaults, sosoHint } from './sosovalue';
+import {BillingTabs,keySites,PlanDetail,PlanGuide} from './ProviderPlans';
+import {matchesPlan,planLabel,type Billing} from './provider-plans';
 import { Requests, MarketActions, Feedback } from '@coink/edition';
 import pairs from '../../shared/peers172.json';
 import { Placeholder } from '../../src/ui/Loading';
-import { direct, providers, quoteTarget, type DataOffer, type DataResult } from '../../shared/providers17';
+import {MarketPayment, verify} from './MarketPayment';
+import './EndpointDetails.css';
+import { direct, providers, type DataOffer, type DataResult } from '../../shared/providers17';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { SavedPurchases,savePurchase } from './SavedPurchases';
+import { SavedPurchases } from './SavedPurchases';
+import { parsePayload } from './interpretation/parser';
+import { InterpretSelection } from './InterpretSelection';
+import { Result } from './Result';
+import { fieldCaption, formatParameters } from './result-insights';
+import { label as resultLabel, formatValue } from './result-reader';
 import { OrderDetails,Sample,StorageNote,type Order } from './OrderDetails';
 import { api,ApiError } from '../../src/api';
 import { useLanguage, useText } from '../../src/language';
 import { getScopedItem, setScopedItem, isGuestWorkspace } from '../../src/storage';
-import { check402, price402, type Quote402 } from '../../shared/data-market';
+import { price402, type Quote402 } from '../../shared/data-market';
 import {walletIssue} from '../wallet/browserWallet';
 import { sign, type WalletSession } from '../../src/feeds/wallet';
 import {
@@ -36,7 +46,6 @@ import {
   SlidersHorizontal,
   Search,
   Wallet,
-  Zap,
 } from 'lucide-react';
 import {
   EndpointInfo,
@@ -101,6 +110,7 @@ type State171 = {
   result?: DataResult;
   submitted?: Params;
   paid?: string;
+  purchaseAttempt?: number;
   previous?: boolean;
   unknown?: boolean;
   orderId?:string;
@@ -108,34 +118,12 @@ type State171 = {
   details?: boolean;
 };
 type Receipt = { row: DataOffer; state: State171; result: DataResult };
-function InterpretReceipt({ result, open }: { result: DataResult; open: (body: string) => void }) {
-  const t = useText(),
-    expires = result.at + 600000;
-  const [expired, setExpired] = useState(() => Date.now() >= expires);
-  useEffect(() => {
-    const timer = setTimeout(() => setExpired(true), Math.max(0, expires - Date.now()));
-    return () => clearTimeout(timer);
-  }, [expires]);
-  return (
-    <button
-      disabled={expired}
-      onClick={() => {
-        if (Date.now() >= expires) {
-          setExpired(true);
-          return;
-        }
-        open('');
-        window.dispatchEvent(new CustomEvent('coink:interpret', { detail: result.id }));
-      }}
-    >
-      {expired ? t('解读回执已过期', 'Receipt expired') : t('交给 AI 解读 · 消耗模型额度', 'Analyze · uses quota')}
-    </button>
-  );
-}
 function FieldComparison({ first, second }: { first: Receipt; second: Receipt }) {
   const t = useText();
   function values(result: DataResult) {
-    const data = (result.json as { data?: unknown })?.data ?? result.json;
+    let payload = result.json;
+    try { payload = parsePayload(payload, result.original); } catch { return {}; }
+    const data = (payload as { data?: unknown })?.data ?? payload;
     const row = Array.isArray(data) ? data[0] : data;
     return row && typeof row === 'object' ? (row as Record<string, unknown>) : {};
   }
@@ -161,29 +149,15 @@ function FieldComparison({ first, second }: { first: Receipt; second: Receipt })
         <tbody>
           {keys.map((k) => (
             <tr key={k}>
-              <td>{k}</td>
-              <td>{String(left[k])}</td>
-              <td>{String(right[k])}</td>
+              <td title={k}>{resultLabel(k,t)}</td>
+              <td>{formatValue(k,left[k],t)}</td>
+              <td>{formatValue(k,right[k],t)}</td>
             </tr>
           ))}
         </tbody>
       </table>
     </details>
   );
-}
-function verify(id: string, params: Record<string, string>, q: Quote402) {
-  const { url, payee } = quoteTarget(id, params),
-    r = q.requirements;
-  if (
-    !check402(r) ||
-    q.url !== url ||
-    r.scheme !== 'exact' ||
-    r.payTo.toLowerCase() !== payee ||
-    !Number.isFinite(q.expires) ||
-    q.expires <= Date.now() ||
-    q.expires > Date.now() + r.maxTimeoutSeconds * 1000 + 5000
-  )
-    throw Error('报价已变更或过期，请重新获取 / Refresh quote');
 }
 function local<T>(key: string, fallback: T): T {
   try {
@@ -195,11 +169,6 @@ function local<T>(key: string, fallback: T): T {
 type Params = Record<string, string>;
 const fields = (a: DataOffer) => a.fields;
 const peers: Record<string, string> = pairs;
-const keySites: Record<string, string> = {
-  CoinAnk: 'https://coinank.com',
-  CryptoQuant: 'https://cryptoquant.com/settings/api',
-  SiftingIO: 'https://sifting.io',
-};
 const sortOrder = { ready: 0, quote: 1, key: 2, paused: 3, pending: 4 };
 type Config = { storageError?:boolean; last?:string; lastAt?:number; aiCount:number; consent: boolean; source: string; personal: boolean; platform: boolean; writable: boolean };
 type Account = {
@@ -211,224 +180,6 @@ type Account = {
 };
 type Saved = Record<string, Params>;
 const post = (path: string, body: unknown) => api(path, { method: 'POST', body: JSON.stringify(body) });
-function Result({ value, save, entry }: { value: unknown; save: boolean; entry?:Receipt }) {
-  const t = useText(),
-    [mode, setMode] = useState(0),
-    [status, setStatus] = useState('');
-  const raw = JSON.stringify(value, null, 2),
-    v = (value as { data?: unknown })?.data ?? value;
-  const rows = (Array.isArray(v) ? v : [v]).slice(0, 250).filter((x) => x && typeof x === 'object');
-  const keys = Array.from(new Set(rows.flatMap((row) => Object.keys(row)))).slice(0, 20);
-  const csv = () => {
-    const cell = (v: unknown) => {
-      const x = typeof v === 'object' ? JSON.stringify(v) : String(v ?? '');
-      return '"' + (/^[=+@\-\s]/.test(x) && typeof v === 'string' ? "'" : '') + x.replaceAll('"', '""') + '"';
-    };
-    return [keys, ...rows.map((r) => keys.map((k) => r[k]))].map((line) => line.map(cell).join(',')).join('\r\n');
-  };
-  const [field, select] = useState('');
-  const numbers = keys.filter((k) => rows.length > 1 && rows.every((r) => typeof r[k] === 'number'));
-  const series = rows.map((r) => Number(r[field || numbers[0]])),
-    lo = Math.min(...series),
-    hi = Math.max(...series);
-  return (
-    <div className="dm-result">
-      {Array.isArray(v)&&!v.length&&<p role="status">{t('查询完成，供应商返回 0 条记录。','Query complete. Provider returned zero records.')}</p>}
-      <div className="dm-inline">
-        {[t('表格', 'Table'), t('高级 · JSON', 'Advanced · JSON'), t('曲线', 'Chart')].map((name, i) => (
-          <button
-            key={i}
-            disabled={i === 2 && !numbers.length}
-            aria-pressed={mode === i}
-            onClick={() => setMode(i)}
-          >
-            {name}
-          </button>
-        ))}
-        {save && (
-          <>
-            <button
-              onClick={() =>
-                void navigator.clipboard
-                  .writeText(raw)
-                  .then(() => setStatus(t('已复制', 'Copied')))
-                  .catch(() => setStatus(t('复制失败', 'Copy failed')))
-              }
-            >
-              {t('复制', 'Copy')}
-            </button>
-            <button
-              onClick={() => {
-                try {
-                  if(!entry)return;
-                  savePurchase(entry.result.id,{value,route:entry.row.id,title:entry.row.title,params:entry.state.submitted});
-                  setStatus(t('已保存 24 小时', 'Saved for 24 hours'));
-                } catch {
-                  setStatus(t('空间不足，请下载 JSON，或清理我的查询中的本机副本', 'Download JSON or remove saved copies in History'));
-                }
-              }}
-            >
-              {t('保存到本机', 'Save locally')}
-            </button>
-            {keys.length > 0 && (
-              <a
-                download="coink-preview.csv"
-                href={'data:text/csv;charset=utf-8,' + encodeURIComponent('\uFEFF' + csv())}
-              >
-                {t('导出预览 CSV', 'Preview CSV')}
-              </a>
-            )}
-            <a download="coink.json" href={'data:application/json;charset=utf-8,' + encodeURIComponent(raw)}>
-              {t('下载', 'Download')}
-            </a>
-          </>
-        )}
-        {status}
-      </div>
-      {mode === 0 && keys.length === 0 && <pre>{raw}</pre>}
-      {mode === 0 && keys.length > 0 && (
-        <>
-          <small>{t('预览前 250 行，完整数据见 JSON', 'Up to 250 rows · see JSON for full data')}</small>
-          <table>
-            <thead>
-              <tr>
-                {keys.map((k) => (
-                  <th key={k}>{k}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((r, i) => (
-                <tr key={i}>
-                  {keys.map((k) => (
-                    <td key={k}>{JSON.stringify(r[k])}</td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </>
-      )}
-      {mode === 1 && <pre>{raw}</pre>}
-      {mode === 2 && (
-        <>
-          <select onChange={(e) => select(e.target.value)}>
-            {numbers.map((k) => (
-              <option key={k}>{k}</option>
-            ))}
-          </select>{' '}
-          {lo} – {hi}
-          <svg viewBox="0 0 600 180">
-            <polyline
-              stroke="currentColor"
-              fill="none"
-              points={series
-                .map((v, i) => `${(i * 596) / (series.length - 1) + 2},${175 - ((v - lo) * 170) / (hi - lo || 1)}`)
-                .join(' ')}
-            />
-          </svg>
-        </>
-      )}
-    </div>
-  );
-}
-const labels: Record<string, string> = {
-  start: '开始日期',
-  from: '起始时间',
-  to: '截止时间',
-  window: '时间粒度',
-  format: '格式',
-  miner: '矿工',
-  asset: '资产',
-  ticker: '代码',
-  tickers: '代码列表',
-  symbols: '币种列表',
-  address: '地址',
-  chain: '网络',
-  timestamp: '时间戳',
-  period: '周期',
-  source: '来源',
-  base: '基础币',
-  quote: '计价币',
-  type: '类型',
-  side: '方向',
-  sortBy: '排序字段',
-  sortType: '排序方向',
-  pageSize: '每页数量',
-  exchanges: '交易所列表',
-  market: '市场',
-  token: '代币',
-  venue: '市场',
-  startTimeMs: '开始时间',
-  cursor: '游标',
-  end: '结束日期',
-  country: '国家',
-  region: '地区',
-  order: '排序',
-  pair: '交易对',
-  direction: '方向',
-  amount: '数量',
-  keyword: '关键词',
-  days: '天数',
-  contract: '合约',
-  from_exchange: '来源交易所',
-  to_exchange: '目标交易所',
-  from_miner: '来源矿工',
-  to_miner: '目标矿工',
-  asset_class: '资产类别',
-  category: '类别',
-  q: '搜索',
-  granularity: '粒度',
-  unit: '单位',
-  metric: '指标',
-  event_id: '事件编号',
-  BarStart: '起始时间',
-  BarEnd: '结束时间',
-  BarStartRequired: '起始时间',
-  BarInterval: '周期',
-  BarOrder: '排序',
-  prompt: '提示词',
-  max_tokens: '最大输出 Token',
-  input: '输入文本',
-  query: '关键词',
-  contract_address: '合约地址',
-  page: '页码',
-  page_size: '每页数量',
-  project_id: '项目 ID',
-  startTime: '起始时间（毫秒）',
-  limit: '数量上限',
-  'K-Line': 'K 线',
-  Liquidation: '爆仓',
-  Indicators: '指标',
-  'Funding Rate': '资金费率',
-  'Order Book': '订单簿',
-  'Open Interest': '持仓量',
-  'Long/Short': '多空比',
-  'Order Flow': '订单流',
-  'Fund Flow': '资金流',
-  'Market Orders': '市价单',
-  'Large Trades': '大额成交',
-  News: '新闻',
-  Rankings: '排行榜',
-  'Coin Info': '币种',
-  symbol: '交易对',
-  exchange: '交易所',
-  interval: '周期',
-  size: '数量',
-  endTime: '截止时间（毫秒）',
-  productType: '市场类型',
-  baseCoin: '币种',
-  exchangeType: '交易所类型',
-};
-
-function fieldCaption(key: string, keys: string[], zh: boolean) {
-  if (!zh) return key;
-  const translate = (name: string) => labels[name] || labels[name.toLowerCase()] || name;
-  const name = translate(key);
-  const ambiguous = keys.some((other) => other !== key && translate(other) === name);
-  return ambiguous ? `${name} (${key})` : name;
-}
-
 export default function DataMarket({
   assetsRequest,
   walletBalance,
@@ -456,7 +207,8 @@ export default function DataMarket({
   const [q, find] = useState(search),
     [group, pick] = useState(''),
     [filtersOpen, toggleFilters] = useState(false),
-    [method, bill] = useState(''),
+    [method, bill] = useState<Billing>(()=>search?'all':['CryptoQuant','SoSoValue'].includes(new URLSearchParams(location.search).get('provider') || '')?'api':'x402'),
+    [tier,setTier] = useState(''),
     [max, cap] = useState(''),
     [only, limit] = useState(false),
     [type, setType] = useState(''),
@@ -477,14 +229,17 @@ export default function DataMarket({
     lock = useRef(false),
     [message, note] = useState('');
   const title = (r: DataOffer) =>
-    zh
+    r.source === 'SoSoValue' ? (zh ? r.title : r.type) : zh
       ? index[r.id]?.zh || r.title
       : /[一-龥]/.test(r.title)
         ? r.path.split('/').pop() || r.title
         : r.title.replaceAll('&#39;', "'").split(' (')[0];
   const label = (r: DataOffer) => types[metric(r)]?.[zh ? 0 : 1] || title(r);
-  const defaults = (id: string): Params =>
-    id === 'v17-10'
+  const defaults = (id: string): Params => {
+    const row = catalog.find(item => item.id === id);
+    if (row?.source === 'SoSoValue') return sosoDefaults(row.path);
+    return (method==='free'||tier==='Basic') && catalog.some(row=>row.id===id&&row.source==='CryptoQuant'&&row.fields.includes('window'))
+      ? {window:'day'} : id === 'v17-10'
       ? {
           marketType: 'core_perp',
           symbol: 'BTC',
@@ -497,6 +252,7 @@ export default function DataMarket({
           offset: '0',
         }
       : {};
+  };
   const get = (id: string): State171 => states[id] || { params: saved[id] || defaults(id) };
   function patch(id: string, part: Partial<State171>) {
     update((all) => ({ ...all, [id]: { ...(all[id] || { params: saved[id] || defaults(id) }), ...part } }));
@@ -524,9 +280,9 @@ export default function DataMarket({
     );
     return () => clearTimeout(timer);
   }, [states]);
-  async function execute(row: DataOffer, pay = false) {
+  async function execute(row: DataOffer, quote?: Quote402) {
     const id = row.id,
-      { params, quote, unknown } = get(id),
+      { params, unknown } = get(id),
       wallet = connected;
     if (locks.current.has(id) || unknown) return;
     if (!connected && row.status === 'quote') {
@@ -538,7 +294,7 @@ export default function DataMarket({
     let submitted = false;
     try {
       const payload = { path: id, params };
-      if (pay) {
+      if (quote) {
         if (!wallet || !quote?.enabled || session.current !== wallet) return;
         verify(id, params, quote);
         const proof = await sign(await wallet.provider(), wallet.address, quote);
@@ -548,11 +304,7 @@ export default function DataMarket({
         submitted = true;
         const result = await post('/data-market/pay', proof);
         patch(id, { result, submitted: params, paid: price402(quote.requirements.amount), previous: false });
-      } else if (row.status === 'quote') {
-        quoteTarget(id, params);
-        const offer: Quote402 = await post('/data-market/quote', payload);
-        verify(id, params, offer);
-        if (wallet === session.current) patch(id, { quote: offer });
+        return true;
       } else if (row.status === 'ready')
         patch(id, { result: await post('/data-market/query', payload), submitted: params, previous: false });
     } catch (e) {
@@ -638,6 +390,16 @@ export default function DataMarket({
     page('');
     note('');
   }
+  function changeBilling(mode:Billing){
+    bill(mode); setTier(''); cap('');
+    if(provider && !catalog.some(row=>row.source===provider&&matchesPlan(row,mode)))setProvider('');
+    if(mode==='api'||mode==='free')toggleFilters(false);
+  }
+  function chooseProvider(name:string){
+    setTier(''); setProvider(name);
+
+  }
+  function setup(source:string){expandSource(source);page('keys');void request('providers')}
   function reset() {
     sort('default');
     setStep('list');
@@ -647,7 +409,7 @@ export default function DataMarket({
     setType('');
     setProvider('');
     limit(false);
-    bill('');
+    bill('x402'); setTier('');
     cap('');
     find('');
   }
@@ -655,6 +417,7 @@ export default function DataMarket({
     void refresh();
   }, []);
   useEffect(() => {
+    if(search){bill('all');setTier('');cap('')}
     find(search);
     showResults(false);
     setStep('list');
@@ -666,6 +429,7 @@ export default function DataMarket({
     if (selected && !locks.current.has(selected.id)) {
       open();
       reset();
+      bill(selected.method==='api'?'api':'x402');
       find(selected.id);
       showRow(selected.id);
       patch(selected.id, {
@@ -686,7 +450,7 @@ export default function DataMarket({
         .filter(
           (r) =>
             (!only || !!saved[r.id]) &&
-            (!method || method === r.method) &&
+            matchesPlan(r,method,tier) &&
             (!max || (r.price != null && r.price <= Number(max))) &&
             [
               r.id,
@@ -711,7 +475,7 @@ export default function DataMarket({
         .sort(
           (a, b) => sortOrder[a.status] - sortOrder[b.status] || (a.price ?? Infinity) - (b.price ?? Infinity),
         ),
-    [catalog, only, saved, method, max, q, zh],
+    [catalog, only, saved, method, tier, max, q, zh],
   );
   const [selectedId, selectRow] = useState('');
   const [detailOpen, inspect] = useState(true);
@@ -725,14 +489,13 @@ export default function DataMarket({
   const [side, switchSide] = useState(0);
   const listPosition = useRef(0);
   const inspector = useRef<HTMLDivElement>(null);
-  const quoteBox = useRef<HTMLDivElement>(null);
   const marketNav=useRef<HTMLDivElement>(null);
   useEffect(()=>{
     const nav=marketNav.current, item=nav?.querySelector<HTMLElement>('button[aria-pressed=true]');
     if(nav && item && nav.scrollWidth>nav.clientWidth) nav.scrollLeft=item.offsetLeft-(nav.clientWidth-item.offsetWidth)/2;
   },[view,compare]);
   const stateName=(v:string)=>({received:t('已确认补发','Received'),refund_reported:t('用户已确认退款','Refund acknowledged'),pending:t('付款待核对','Checking payment'),confirmed:t('已确认','Confirmed'),paid_no_data:t('已支付，等待数据','Paid · awaiting data'),failed:t('失败','Failed'),ok:t('成功','Success'),success:t('成功','Success'),rejected:t('已拒绝','Rejected'),expired:t('已过期','Expired')} as Record<string,string>)[v]??v;
-  const filterKey = JSON.stringify([q, provider, group, type, method, max, only, pageSize, order]);
+  const filterKey = JSON.stringify([q, provider, group, type, method, tier, max, only, pageSize, order]);
   useEffect(() => {
     go(0);
     selectRow('');
@@ -778,12 +541,11 @@ export default function DataMarket({
   }, [target, filterKey]);
   const selectedState = selected ? states[selected.id] : undefined;
   useEffect(() => {
-    if (!selectedState?.quote && !selectedState?.result && !selectedState?.message) return;
+    if (!selectedState?.result && !selectedState?.message) return;
     const container = inspector.current;
     if (!container?.getClientRects().length) return;
-    if (selectedState.quote) quoteBox.current?.scrollIntoView({ block: 'nearest' });
-    else if (selectedState.message || selectedState.result) container.scrollTop = container.scrollHeight;
-  }, [selectedState?.quote, selectedState?.result, selectedState?.message]);
+    if (selectedState.message || selectedState.result) container.scrollTop = container.scrollHeight;
+  }, [selectedState?.result, selectedState?.message]);
   const metrics = new Map<string, string>();
   const counts = new Map<string, number>();
   for (const row of catalog) if (byCategory(row) || metric(row) === type) metrics.set(metric(row), label(row));
@@ -816,7 +578,7 @@ export default function DataMarket({
         {amount} <small>USDC</small>
       </>
     ) : r.method === 'api' ? (
-      t('套餐', 'Plan')
+      planLabel(r,zh)
     ) : r.price != null ? (
       <>
         {r.price} <small>USDC</small>
@@ -875,11 +637,12 @@ export default function DataMarket({
           >
             {isPinned ? t('取消固定', 'Unpin') : t('固定对照', 'Pin result')}
           </button>
-          {result.readable && row.ai && <InterpretReceipt result={result} open={onAnalyze} />}
         </div>
+        {result.readable && row.ai && <InterpretSelection result={result} open={onAnalyze}
+          compare={[first,second].find(x=>x?.row.ai && x.result.id!==result.id && x.result.readable)?.result} />}
         {result.storage&&<StorageNote {...result.storage}/>}
-        <Sample value={result.coverage}/>
-        <Result key={result.id} value={result.json} save={row.save} entry={entry} />
+        <Result key={result.id} value={result.json} original={result.original} save={row.save} entry={entry} />
+        <Sample value={result.coverage} licensed={row.ai} />
       </section>
     );
   }
@@ -970,7 +733,7 @@ export default function DataMarket({
           visit={(name) => {
             reset();
             open();
-            setProvider(name);
+            setProvider(name);bill('all');
           }}
         />
       ) : view === 'help' ? (
@@ -981,7 +744,7 @@ export default function DataMarket({
           <small>{t('根据当前授权和目录显示，不代表供应商实时在线。','Based on permissions and catalog, not live connectivity.')}</small>
           <div className="market-sources">{providers.map(name=>{
             const rows=catalog.filter(v=>v.source===name), recent=cfg.find(x=>x.source===name);
-            return <button key={name} disabled={!rows.length} onClick={()=>{reset();open();setProvider(name)}}>
+            return <button key={name} disabled={!rows.length} onClick={()=>{reset();open();setProvider(name);bill('all')}}>
               <strong>{name}</strong>{recent?.lastAt&&<small>{new Date(recent.lastAt).toLocaleString()} · {recent.last==='ok'?t('上次成功','Last call OK'):t('上次异常','Last call failed')}</small>}{!rows.length?t('目录不可用','No catalog'):Object.entries({ready:t('套餐可用','Plan'),quote:t('按次报价','Per call'),key:t('需密钥','Needs key'),paused:t('已暂停','Paused'),pending:t('暂不可用','Unavailable')}).map(([k,label])=>{
                 const count=rows.filter(r=>r.status===k).length;
                 return count?<span key={k}>{label} {count}</span>:null;
@@ -990,8 +753,8 @@ export default function DataMarket({
           <h2>{t('数据源密钥', 'My assets · Data keys')}</h2>
           <p>
             {__COINK_BUILD_EDITION__==='community'?t('密钥在本机加密保存。打开 AI 使用前，请确认套餐允许模型处理；关闭后仍可逐次确认查询。','Keys are stored locally. Enable automatic queries only if your plan permits AI processing. Otherwise review each request.'):t(
-              '优先使用你的个人套餐。密钥保存后不可查看，移除后恢复使用已授权的平台套餐。',
-              'Personal plan first. Remove your key to return to eligible platform access.',
+              '在供应商官网申请免费或付费 API Key，粘贴到下方即可使用自己的套餐。保存不消耗额度，验证或查询会使用供应商额度。个人密钥优先，移除后恢复已有的平台授权。',
+              'Add a free or paid provider key. Saving does not use quota. Verification and queries use your plan. Remove the key to restore eligible platform access.',
             )}
           </p>
           {__COINK_BUILD_EDITION__==='community' && cfg.some(c=>!c.writable) && <p role="status">{cfg.some(c=>c.storageError)?t('无法读取旧密钥。请恢复原加密密钥，不要重新生成。','Restore your previous encryption key.'):t('首次配置：在安装目录执行以下命令，然后重启。','Run in the installation folder, then restart.')} {!cfg.some(c=>c.storageError)&&<code>node scripts/configure-storage.mjs</code>} <a href="/guide.html#keys" target="_blank" rel="noreferrer">{t('配置步骤','Setup')}</a></p>}
@@ -1020,9 +783,11 @@ export default function DataMarket({
                     await post('/data-market/providers', { source: c.source, value });
                     form.reset();
                     await refresh();
+                    note(t('已加密保存，尚未向供应商验证。','Saved with encryption. Provider verification is optional.'));
                   });
               }}
             >
+              <PlanGuide source={c.source}/>
               <div className="desk-hint">{c.personal ? t('已加密保存。新密钥将替换当前密钥。','Encrypted. A new key replaces this key.') : t('AI 仅可查询你已授权的端点。','AI can only query permitted endpoints.')}</div>
               <a target="_blank" rel="noreferrer" href={keySites[c.source]}>
                 {t('前往官网申请 / 查看套餐', 'Get key / Plans')} ↗
@@ -1044,11 +809,12 @@ export default function DataMarket({
                     onClick={() =>
                       void run(async () => {
                         await post('/data-market/verify', { source: c.source });
-                        note(t('密钥验证通过', 'Key verified'));
+                        await request('providers');
+                        note(t('验证接口查询成功，其他接口以套餐权限为准。','Test query succeeded. Other endpoints depend on your plan.'));
                       })
                     }
                   >
-                    {t('验证 · 消耗一次套餐', 'Verify · 1 API call')}
+                    {t('验证 · 1 次 API 请求', 'Verify · 1 API call')}
                   </button>
                 )}
                 {c.personal && (
@@ -1096,7 +862,7 @@ export default function DataMarket({
           {pending.history&&<small role="status">{t('正在更新…','Updating…')}</small>}
           {Object.entries(states).map(([id,state])=>state.quote&&state.quote.expires>Date.now()&&<button key={id} onClick={()=>{reset();open();showRow(id)}}>{t('待签名 · ','Awaiting signature · ')}{catalog.find(r=>r.id===id)?.title||id}</button>)}
           {account?.orders.map(o=><OrderDetails key={o.id} order={o} focus={filters.current.get('orderId')===o.id} route={catalog.find(a=>a.id===o.route)} label={stateName(o.state)}
-            render={value=><Result value={value} save={false}/>}
+            render={(value,original)=><Result original={original} value={value} save={false} route={o.route} />}
             refresh={async state=>{
               if(o.route&&['confirmed','expired','received','refund_reported'].includes(state))patch(o.route,{unknown:false,message:''});
               await request('history');
@@ -1109,19 +875,19 @@ export default function DataMarket({
                   open();
                   reset();
                   find(o.route);
-                  showRow(o.route);
+                  bill('all');showRow(o.route);
                   if(o.params)patch(o.route,{params:JSON.parse(o.params),previous:true,quote:undefined});
                 }}
               >
                 {catalog.find((a) => a.id === o.route)?.title || o.route}
               </button>{' '}
               <small>{catalog.find(a=>a.id===o.route)?.source}</small><span>{stateName(o.status)}</span>
-              {o.params&&<small style={{overflowWrap:"anywhere"}}>{o.params}</small>}
+              {o.params&&<small style={{overflowWrap:"anywhere"}}>{formatParameters(o.params,t)}</small>}
             </p>
           ))}
           {account&&!pending.history&&!errors.history&&!account.orders.length&&!account.queries?.length&&<div className="desk-empty">{filters.current.has('orderId')?t('未找到原单，请核对编号或稍后刷新。付款未知时请勿重新签名。','Order not found. Refresh later. Do not sign again while payment is unknown.'):t('没有匹配的记录','No matching history')}</div>}
           {account&&(account.page>1||account.more)&&<div className="market-actions"><button disabled={pending.history||account.page<=1} onClick={()=>turn(account.page-1)}>{t('上一页','Previous')}</button>{account.page}<button disabled={pending.history||!account.more} onClick={()=>turn(account.page+1)}>{t('下一页','Next')}</button></div>}
-          <SavedPurchases catalog={catalog} render={value=><Result value={value} save={false}/>}/>
+          <SavedPurchases catalog={catalog} render={(value,route,original)=><Result original={original} value={value} save={false} route={route} />}/>
         </article>
       ) : compare && pair.length ? (
         <div className="compare2">
@@ -1175,21 +941,21 @@ export default function DataMarket({
             <button
               aria-pressed={!group && !type && !provider}
               onClick={() => {
-                setProvider('');
+                chooseProvider('');
                 pick('');
                 setType('');
               }}
             >
               <SourceIcon source="" />
-              {t('全部端点', 'All endpoints')}
+              {method==='all'?t('全部端点','All endpoints'):t('全部数据源','All providers')}
               <small>{filtered.length}</small>
             </button>
             <h3>{t('数据源', 'Providers')}</h3>
-            {providers.filter(name=>catalog.some(row=>row.source===name)).map((name) => (
+            {providers.filter(name=>catalog.some(row=>row.source===name&&matchesPlan(row,method))).map((name) => (
               <button
                 key={name}
                 aria-pressed={provider === name}
-                onClick={() => setProvider(provider === name ? '' : name)}
+                onClick={() => chooseProvider(provider === name ? '' : name)}
               >
                 <SourceIcon source={name} size={17} />
                 {name}
@@ -1221,6 +987,7 @@ export default function DataMarket({
             </button>
           </nav>
           <section className="listing2">
+            <BillingTabs method={method} change={changeBilling} provider={provider} tier={tier} setTier={setTier} configure={()=>setup(provider||selected?.source||'')}/>
             <div className="bar2">
               <button
                 className="return2"
@@ -1248,14 +1015,14 @@ export default function DataMarket({
                   </option>
                 ))}
               </select>
-              <button
+              {(method==='all'||method==='x402')&&<button
                 aria-expanded={filtersOpen}
-                aria-pressed={!!(max || method || filtersOpen)}
+                aria-pressed={!!(max || filtersOpen)}
                 onClick={() => toggleFilters(!filtersOpen)}
               >
                 <SlidersHorizontal size={15} />
-                {t('通道与价格', 'Pricing')}
-              </button>
+                {t('价格', 'Price')}
+              </button>}
               <button aria-pressed={only} title={t('收藏', 'Saved')} onClick={() => limit(!only)}>
                 <Bookmark size={16} fill={only ? 'currentColor' : 'none'} />
               </button>
@@ -1263,18 +1030,8 @@ export default function DataMarket({
                 <RotateCcw size={15} />
               </button>
             </div>
-            {filtersOpen && (
+            {filtersOpen && (method==='x402'||method==='all') && (
               <div className="bar2">
-                <select
-                  aria-label={t('计费方式', 'Billing')}
-                  value={method}
-                  onChange={(e) => bill(e.target.value)}
-                >
-                  <option value="">{t('全部通道', 'All channels')}</option>
-                  <option value="api">API</option>
-                  <option value="x402">x402</option>
-                  <option value="pending">{t('待核实', 'Pending')}</option>
-                </select>
                 <input
                   type="number"
                   aria-label={t('最高价格', 'Max price')}
@@ -1286,12 +1043,12 @@ export default function DataMarket({
                 />
               </div>
             )}
-            {(provider || group || type || method || max || only) && (
+            {(provider || group || type || max || only) && (
               <div className="chips2">
-                {provider && <button onClick={() => setProvider('')}>{provider} ×</button>}
+                {provider && <button onClick={() => chooseProvider('')}>{provider} ×</button>}
                 {group && <button onClick={() => pick('')}>{zh ? group : categories[group]} ×</button>}
                 {type && <button onClick={() => setType('')}>{metrics.get(type)} ×</button>}
-                {method && <button onClick={() => bill('')}>{method} ×</button>}
+
                 {max && <button onClick={() => cap('')}>≤ {max} USDC ×</button>}
                 {only && <button onClick={() => limit(false)}>{t('收藏', 'Saved')} ×</button>}
               </div>
@@ -1330,7 +1087,7 @@ export default function DataMarket({
                   <h3>{t('没有匹配端点', 'No matching endpoints')}</h3>
                   <div className="relax3">
                     {provider && typed.length > 0 && (
-                      <button onClick={() => setProvider('')}>
+                      <button onClick={() => chooseProvider('')}>
                         {t('不限供应商', 'All providers')} · {typed.length}
                       </button>
                     )}
@@ -1353,7 +1110,7 @@ export default function DataMarket({
                         const matches = typed.filter((r) => r.source === name);
                         const names = Array.from(new Set(matches.map(title)));
                         return (
-                          <button key={name} onClick={() => setProvider(name)}>
+                          <button key={name} onClick={() => chooseProvider(name)}>
                             <SourceIcon source={name} size={18} />
                             <b>{name}</b>
                             <span>
@@ -1450,6 +1207,8 @@ export default function DataMarket({
             [selected].map((row) => {
               const { id, status } = row,
                 { params, quote, result, previous, busy, message, more, details, unknown } = get(id);
+              const soso = row.source === 'SoSoValue';
+              const nextPage = soso && result && !previous ? nextSoso(row.path, params, result.json) : undefined;
               const change = (part: Params) => {
                 const next = { ...params, ...part };
                 for (const k in next) if (!next[k]) delete next[k];
@@ -1460,11 +1219,7 @@ export default function DataMarket({
                 main = req.length ? req : all.slice(0, 2);
               const action = unknown
                 ? t('核对付款', 'Check payment')
-                : status === 'quote'
-                  ? !connected
-                    ? t('连接钱包', 'Connect wallet')
-                    : t('获取报价', 'Quote')
-                  : status === 'ready'
+                : status === 'ready'
                     ? result
                       ? t('重新查询', 'Retry')
                       : t('查询', 'Query')
@@ -1494,7 +1249,7 @@ export default function DataMarket({
               const caption = responseText(row, zh, row.scope || label(row));
 
               return (
-                <aside key={id} className="inspector2" data-status={status}>
+                <aside key={id} className="inspector2 endpoint-detail" data-status={status}>
                   <header>
                     <b>{t('端点详情', 'Endpoint details')}</b>
                     <button
@@ -1512,7 +1267,7 @@ export default function DataMarket({
                       {peer && (
                         <div className="ck-switch">
                           {[row, peer]
-                            .sort((a, b) => a.method.localeCompare(b.method))
+                            .sort((a, b) => b.method.localeCompare(a.method))
                             .map((opt) => (
                               <button
                                 key={opt.id}
@@ -1529,7 +1284,7 @@ export default function DataMarket({
                                     if(!byCategory(opt))pick('');
                                     if(!byMetric(opt))setType('');
                                     if(!filtered.some(v=>v.id===opt.id)){
-                                      if(method&&method!==opt.method)bill('');
+                                      if(!matchesPlan(opt,method,tier)){bill(opt.method==='api'?'api':'x402');setTier('');}
                                       if(max&&(opt.price==null||opt.price>Number(max)))cap('');
                                       if(only&&!saved[opt.id])limit(false);
                                       if(q&&!([opt.id,opt.path,opt.source,opt.title,opt.category,label(opt),index[opt.id]?.zh].join(' ').toLowerCase().includes(q.trim().toLowerCase())))find('');
@@ -1580,16 +1335,14 @@ export default function DataMarket({
                           <dt>{t('计费通道', 'Billing')}</dt>
                           <dd>{channel(row)}</dd>
                         </div>
-                        <div>
-                          <dt>{quote ? t('本次报价', 'Quote') : t('参考价格', 'Price')}</dt>
-                          <dd>{price(row, quote ? price402(quote.requirements.amount) : undefined)}</dd>
-                        </div>
+                        {status !== 'quote' && <div>
+                          <dt>{t('参考价格', 'Price')}</dt>
+                          <dd>{price(row)}</dd>
+                        </div>}
                       </dl>
-                      {caption !== row.scope && (
-                        <p>{row.scope.replaceAll('&#39;', "'").replaceAll('&amp;', '&')}</p>
-                      )}
+                      <PlanDetail row={row}/>
                     </section>
-                    <section className="inputs3">
+                    <section className="inputs3" hidden={!all.length}>
                       <h3>
                         {t('查询参数', 'Parameters')}
                         <button
@@ -1604,21 +1357,21 @@ export default function DataMarket({
                         id={id}
                         onSubmit={(e) => {
                           e.preventDefault();
-                          if (!busy && !quote && !unknown && ['ready', 'quote'].includes(status))
+                          if (!busy && !unknown && status === 'ready')
                             void execute(row);
                         }}
                       >
                         {(more ? [...main, ...all.filter((k) => !main.includes(k))] : main).map((k) => (
                           <label key={k}>
                             <small title={k}>
-                              {fieldCaption(k, all, zh)}
+                              {(soso && sosoHint(k, row.path, zh)) || fieldCaption(k, all, zh)}
                               {req.includes(k) ? ' *' : ''}
                             </small>
                             <input
                               disabled={busy}
                               required={req.includes(k)}
                               value={params[k] || ''}
-                              type={k === 'start' && row.source==='SiftingIO' ? 'date' : 'text'}
+                              type={(soso && k.endsWith('_date')) || k === 'start' && row.source==='SiftingIO' ? 'date' : 'text'}
                               placeholder={
                                 k === 'symbol'
                                   ? row.source === 'SiftingIO'
@@ -1638,7 +1391,6 @@ export default function DataMarket({
                             />
                           </label>
                         ))}
-                        {!all.length && <small>{t('无需输入参数', 'No inputs required')}</small>}
                         {all.length > main.length && (
                           <button type="button" onClick={() => patch(id, { more: !more })}>
                             {more
@@ -1706,49 +1458,6 @@ export default function DataMarket({
                           }
                         />
                       )}
-                      {quote && (
-                        <div
-                          className="buy17"
-                          ref={quoteBox}
-                          role="region"
-                          aria-label={t('付款确认', 'Payment confirmation')}
-                        >
-                          <h4>
-                            {row.source} · {title(row)}
-                          </h4>
-                          <p>{connected?.address} · Base</p>
-                          <p>
-                            {Object.entries(params)
-                              .map(([k, v]) => k + ' = ' + v)
-                              .join(' · ')}
-                          </p>{' '}
-                          {price402(quote.requirements.amount)} USDC · {t('有效至', 'Expires')}{' '}
-                          {new Date(quote.expires).toLocaleTimeString()} ·{' '}
-                          {!quote.enabled ? (
-                            t('展示许可待确认，付款关闭', 'Display rights pending. Payment disabled.')
-                          ) : !connected ? (
-                            <button onClick={showWallet}>{t('连接后重新报价', 'Connect then refresh')}</button>
-                          ) : (
-                            <button
-                              disabled={
-                                busy ||
-                                (!!walletBalance &&
-                                  parseFloat(walletBalance) < Number(quote.requirements.amount) / 1e6)
-                              }
-                              onClick={() => void execute(row, true)}
-                            >
-                              {walletBalance && parseFloat(walletBalance) < Number(quote.requirements.amount) / 1e6
-                                ? t('WALLET_FUNDS · 余额不足，需要', 'WALLET_FUNDS · Insufficient balance. Required')
-                                : t('本次签名付款', 'Sign and pay once')}{' '}
-                              {price402(quote.requirements.amount)} USDC
-                            </button>
-                          )}
-                          <button disabled={busy} onClick={() => patch(id, { quote: undefined })}>
-                            {t('放弃', 'Cancel')}
-                          </button>
-                        </div>
-                      )}
-
                       {message && <p role="alert">{message}</p>}
                       {result && (
                         <div className="received2">
@@ -1756,30 +1465,46 @@ export default function DataMarket({
                             {previous ? t('上一次查询', 'Previous result') : t('查询结果', 'Result')}
                           </strong>
                           <small>{new Date(result.at).toLocaleString()}</small>
+                          {soso && (result.json as {data?:unknown})?.data === null &&
+                            <small>{t('查询成功，供应商本次返回空值。','Success. The provider returned null.')}</small>}
+                          {nextPage && <button type="button" disabled={busy} onClick={() => {
+                            change(nextPage);
+                            patch(id, {more:true});
+                          }}>{t('填入下一页参数 · 再次查询消耗额度','Fill next page · querying uses quota')}</button>}
                           <button onClick={() => showPair(row)}>{t('查看与对照', 'View and compare')}</button>
                         </div>
                       )}
                     </section>
                   </div>
-                  <footer aria-busy={!!busy}>
-                    <button
+                  <footer className="endpoint-actions" aria-busy={!!busy}>
+                      {status === 'quote' && !unknown && (
+                      <div className="endpoint-checkout">
+                        <div className="endpoint-checkout-price">
+                          <small>{quote ? t('本次报价','Live quote') : t('参考价格','Estimated price')}</small>
+                          <strong>{price(row, quote ? price402(quote.requirements.amount) : undefined)}</strong>
+                        </div>
+                        <MarketPayment key={get(id).purchaseAttempt ?? 0} id={id} params={params} address={connected?.address} balance={walletBalance}
+                          confirmedAmount={result && !previous ? get(id).paid : undefined}
+                          onNewPurchase={()=>patch(id,{previous:true, purchaseAttempt:(get(id).purchaseAttempt ?? 0)+1})}
+                          showWallet={showWallet} quoted={quote=>patch(id,{quote,message:''})} blocked={(message,orderId)=>patch(id,{unknown:true,message,orderId})}
+                          pay={async q=>(await execute(row,q)) === true}/>
+                      </div>)}
+                    {(status !== 'quote' || unknown) && <button
                       className="do171"
                       form={id}
-                      disabled={busy || !!quote || (!unknown && !interactive && !(status === 'key'))}
+                      disabled={busy || (!unknown && !interactive && !(status === 'key'))}
                       type={
-                        !unknown && (status === 'ready' || (status === 'quote' && !!connected))
+                        !unknown && status === 'ready'
                           ? 'submit'
                           : 'button'
                       }
                       onClick={() => {
-                        if (unknown) {historyPage(get(id).orderId);patch(id,{unknown:false});}
-                        else if (status === 'quote' && !connected) showWallet();
-                        else if (status === 'key') page('keys');
+                        if (unknown) historyPage(get(id).orderId);
+                        else if (status === 'key') setup(row.source);
                       }}
                     >
-                      {status === 'quote' && !busy && !unknown && <Zap size={14} />}
-                      {busy ? t('处理中', 'Working') : quote ? t('已报价', 'Quoted') : action}
-                    </button>
+                      {busy ? t('处理中', 'Working') : action}
+                    </button>}
                     <button
                       className="save171"
                       aria-label={t('收藏参数', 'Save query')}

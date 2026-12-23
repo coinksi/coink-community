@@ -9,9 +9,11 @@ import { useText, useLanguage } from '../../src/language';
 import { getScopedItem, setScopedItem, scopedStorageKey } from '../../src/storage';
 import { loadLibrary, matches, persistMarks, reconcileBookmarks, savedKey, savedStories, type Saved } from './library';
 import {useHistory} from './useHistory';
+import XMonitor from './XMonitor';
 const feeds: WireFeed[] = ['latest', 'important', 'equation'];
-type Controls = { active: boolean; analyze: (s: string) => void; locate: (t: number, pair?:string) => void };
-export default function Feeds17(props: Controls) {
+export type NewsWindowSummary = { label: string; text: string };
+type Controls = { minimized?: boolean; toast: (message:string, kind:'success') => void; active: boolean; analyze: (s: string) => void; locate: (t: number, pair?:string) => void };
+export default function Feeds17(props: Controls & { onSummary?: (summary: NewsWindowSummary) => void }) {
   const t = useText(),
     [query, search] = useState(''),
     [only, filter] = useState(false),
@@ -21,7 +23,16 @@ export default function Feeds17(props: Controls) {
     [version, retry] = useState(0),
     [tab, choose] = useState(0),
     [single, one] = useState(false);
-  const names = [t('实时快讯', 'Latest'), t('重要快讯', 'Important'), t('方程式新闻', 'Equation News')];
+  const names = [t('实时快讯', 'Latest'), t('重要快讯', 'Important'), t('方程式新闻', 'Equation News'), t('推特监控', 'X Monitor')];
+  const [briefs, setBriefs] = useState<Partial<Record<WireFeed | 'x', string>>>({});
+  const reportLatest = useCallback((feed: WireFeed | 'x', text: string) => {
+    setBriefs(old => (old[feed] ?? '') === text ? old : { ...old, [feed]: text });
+  }, []);
+  const reportX = useCallback((text: string) => reportLatest('x', text), [reportLatest]);
+  const selected: WireFeed | 'x' = tab === feeds.length ? 'x' : feeds[tab];
+  const selectedLabel = names[tab], selectedText = briefs[selected] ?? '';
+  const onSummary = props.onSummary;
+  useEffect(() => { onSummary?.({ label: selectedLabel, text: selectedText }); }, [onSummary, selectedLabel, selectedText]);
   const trigger = useRef<HTMLButtonElement | null>(null);
   const reader = useRef<HTMLDivElement>(null);
   const back = useCallback(() => {
@@ -100,7 +111,7 @@ export default function Feeds17(props: Controls) {
           {t('收藏', 'Saved')}
         </button>
         <button className="d17-wide" onClick={() => one(!single)}>
-          {single ? t('三列', 'Three columns') : t('单列', 'Single column')}
+          {single ? t('多列', 'Multi-column') : t('单列', 'Single column')}
         </button>
         {storageError && <small role="alert">{t('无法保存，请检查浏览器存储空间','Could not save. Check browser storage.')}</small>}
       </div>
@@ -116,7 +127,8 @@ export default function Feeds17(props: Controls) {
           <Column
             key={id}
             {...props}
-            active={props.active && !story}
+            active={props.active && (props.minimized ? selected === id : !story)}
+            onLatest={reportLatest}
             readStory={(key, button) => {
               trigger.current = button;
               openStory(key);
@@ -127,13 +139,24 @@ export default function Feeds17(props: Controls) {
             label={names[i]}
           />
         ))}
+        <XMonitor
+          active={props.active && (props.minimized ? selected === 'x' : !story)}
+          onLatest={reportX}
+          visible={tab === feeds.length}
+          label={names[feeds.length]}
+          analyze={props.analyze}
+          locate={props.locate}
+          query={query}
+          only={only}
+        />
       </div>
-      {story && props.active && (
+      {story && props.active && !props.minimized && (
         <div className="reader3" ref={reader}>
           <EventView
             key={story}
             id={story}
             saved={saved[story]?.story}
+            onLinkCopied={() => props.toast(t('已复制','Copied'),'success')}
             admin={false}
             version={version}
             retry={() => retry((v) => v + 1)}
@@ -147,6 +170,8 @@ export default function Feeds17(props: Controls) {
 }
 function Column({
   active,
+  minimized,
+  onLatest,
   query,
   marks,
   saved,
@@ -158,9 +183,11 @@ function Column({
   label,
   visible,
   analyze,
+  toast,
   locate,
   readStory,
 }: Controls & {
+  onLatest: (feed: WireFeed, text: string) => void;
   readStory: (key: string, button: HTMLButtonElement) => void;
   query: string;
   marks: Record<string, number>;
@@ -176,7 +203,6 @@ function Column({
   const t = useText(),
     en = useLanguage() === 'en',
     [paused, pause] = useState(false),
-    [copied, confirmCopy] = useState(''),
     [current, set] = useState<Story[]>([]),
     [pending, count] = useState(0),
     [last, stamp] = useState(0),
@@ -194,11 +220,18 @@ function Column({
     return () => clearInterval(timer);
   }, [active, paused]);
   const term = only ? '' : query.trim();
-  const url = '/news?feed=' + id + (id === 'important' ? '&sort='+sort : '');
-  const live = active && !paused && !term && !only;
+  // The compact view shows the most recent story even if the full list is ranked by importance.
+  const requestSort: WireSort = minimized ? 'time' : sort;
+  const url = '/news?feed=' + id + (id === 'important' ? '&sort='+requestSort : '');
+  const live = active && !paused && (minimized || (!term && !only));
   const { value:rest, error, busy } = useWire<Story[]>(live ? url+'&history=1' : '', version, 0);
-  const {value,state}=useNewsUpdates(id,live,rest,sort,retry);
-  const history = useHistory(term ? url + '&q=' + encodeURIComponent(term) : url, active && !only && !paused, term ? undefined : rest || {});
+  const {value,state}=useNewsUpdates(id,live,rest,requestSort,retry);
+  const latest = (value?.data ?? current).reduce<Story | undefined>((newest, row) => !newest || row.time > newest.time ? row : newest, undefined);
+  useEffect(() => {
+    const copy = latest && storyText(latest, en);
+    onLatest(id, (copy ? copy.title || copy.body : '').replace(/\s+/g, ' ').trim());
+  }, [latest, id, en, onLatest]);
+  const history = useHistory(term ? url + '&q=' + encodeURIComponent(term) : url, active && !minimized && !only && !paused, term ? undefined : rest || {});
   const [shown, show] = useState(24);
   useEffect(() => {
     show(24);
@@ -215,11 +248,6 @@ function Column({
   const delayed = !!checked && (state!=='live' && (now - checked > 90000 || !!value?.stale));
   const status = paused ? t('已暂停','Paused') : state==='offline' ? t('离线','Offline') : delayed ? t('数据延迟','Delayed') : state==='recovering' ? t('重新连接','Reconnecting') : '';
   const channel = id==='equation' ? 'Equation News' : '1ms';
-  useEffect(() => {
-    if (!copied) return;
-    const timer = setTimeout(() => confirmCopy(''), 1600);
-    return () => clearTimeout(timer);
-  }, [copied]);
   const merge = () => {
     if (!value) return;
     set(value.data);
@@ -227,13 +255,13 @@ function Column({
     count(0);
   };
   useEffect(() => {
-    if (!value || paused) return;
+    if (!value || paused || minimized) return;
     stamp(value.checked);
     if (current.length && (ref.current?.scrollTop ?? 0) > 12) {
       const old = new Set(current.map((s) => s.key));
       count(value.data.filter((s) => !old.has(s.key)).length);
     } else merge();
-  }, [value]);
+  }, [value, minimized, paused]);
   useEffect(() => {
     const root = ref.current;
     if (!root || !active) return;
@@ -399,11 +427,11 @@ function Column({
                   onClick={() =>
                     navigator.clipboard
                       .writeText(link)
-                      .then(() => confirmCopy(s.key))
+                      .then(() => toast(t('已复制','Copied'),'success'))
                       .catch(() => window.prompt('URL', link))
                   }
                 >
-                  {copied === s.key ? <span role="status">{t('已复制', 'Copied')}</span> : <Copy size={15} />}
+                  <Copy size={15} />
                 </button>
                 <button title={t('定位图表', 'Locate')} onClick={() => locate(s.time)}>
                   <Crosshair size={14} />

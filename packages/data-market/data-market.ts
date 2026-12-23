@@ -1,4 +1,7 @@
+import { reserveSoso, checkSoso, SosoError } from './sosovalue.ts';
 import {checkBase} from './reconcile-base.ts';
+import {choice, selectReading, type Reading} from './selection.ts';
+import type { OriginalPayload } from './interpretation/types.ts';
 import { history, historyQuery } from './history.ts';
 import { acknowledgeDelivery } from './recovery.ts';
 import { projectMarketData, type Coverage } from './coverage.ts';
@@ -26,6 +29,11 @@ import {
 } from '../../shared/data-market.ts';
 import { finance, offer, config, controls, keys, apiTarget, displayEnabled } from '../../server/providers17.ts';
 import { direct, quoteTarget, providers } from '../../shared/providers17.ts';
+function sendProviderError(res: import('express').Response, e: SosoError) {
+  if (e.wait) res.set('Retry-After', String(e.wait));
+  res.status(e.status === 429 || e.status === 502 ? e.status : 422)
+    .json({error: e.message, providerStatus: e.status});
+}
 const hash = (s: string) => createHash('sha256').update(s).digest('hex');
 const address = /^0x[a-fA-F0-9]{40}$/;
 const input = z
@@ -142,22 +150,50 @@ const fail = (error: string) => {
   throw Error(error);
 };
 // Only bounded, public market fields can leave the result viewer for research.
-async function readJson(r: Response, limit = 2000000) {
+class IncompleteResult extends Error {
+  constructor(){super('未完整接收供应商结果，请核对原单 / Incomplete provider response')}
+}
+const originals = new WeakMap<object, OriginalPayload>();
+function bindOriginal(json: any, original: OriginalPayload) {
+  if(json && typeof json === 'object') originals.set(json,original);
+  return json;
+}
+// JSON-only legacy rows remain valid. Store text formats as a JSON string: old
+// successful deliveries could only be arrays or objects, never strings.
+function restored(text:string){
+  const json = JSON.parse(text);
+  if(typeof json==='string') {
+    const original:OriginalPayload=JSON.parse(json);
+    return bindOriginal({content:original.text},original);
+  }
+  return bindOriginal(json,{format:'json',text});
+}
+export async function readJson(r: Response, limit = 2000000, allowDocument=false) {
   const reader = r.body?.getReader();
   if (!reader) throw Error();
   let text = '',
     n = 0;
-  const decoder = new TextDecoder();
+  const decoder = new TextDecoder('utf-8',{fatal:true});
   try {
     for (;;) {
       const part = await reader.read();
       if (part.done) break;
       n += part.value.length;
-      if (n > limit) throw new Error('size');
+      if (n > limit) throw new IncompleteResult();
       text += decoder.decode(part.value, { stream: true });
     }
-    return JSON.parse(text + decoder.decode());
-  } finally {
+    text+=decoder.decode();
+    const type=r.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
+    // A proxy's plain-text failure is not proof of delivery. Plain documents
+    // must be explicitly identified as files by the upstream.
+    const documentType=type==='text/csv' || type==='text/markdown' ||
+      (type==='text/plain' && /filename\*?=[^;]*\.txt(?:[";]|$)/i.test(r.headers.get('content-disposition')??''));
+    if(allowDocument && documentType && text.trim() && !/^\s*[{[]/.test(text)) {
+      if(/^\s*(?:<!doctype|<html|error\b|unauthorized\b|forbidden\b)/i.test(text)) throw new IncompleteResult();
+      return bindOriginal({content:text},{text,format:type==='text/csv'?'csv':type==='text/markdown'?'markdown':'text'});
+    }
+    return bindOriginal(JSON.parse(text),{text,format:'json'});
+  } catch {throw new IncompleteResult()} finally {
     await reader.cancel().catch(() => {});
   }
 }
@@ -274,7 +310,7 @@ export function dataMarket(
     });
   const mountExtension = configure?.({ app, admin, db, hash, stats });
   const running = new Set<string>();
-  const readings = new Map<string, { owner: string; path: string; expires: number; data: string; coverage: Coverage }>();
+  const readings = new Map<string, Reading>();
   const quotes = new Map<string, { q: Quote402; owner: string; key: string; route: string; params:string }>();
   const cache = new Map<
     string,
@@ -344,6 +380,8 @@ export function dataMarket(
           throw Error('今日数据源额度已耗尽 / Daily limit reached');
         }
       });
+      const sosoId = a.source === 'SoSoValue' ? hash(target.headers['x-soso-api-key']) : undefined;
+      if (sosoId) reserveSoso(sosoId, now);
       const r = await fetch(target.url, {
         headers: target.headers,
         signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
@@ -351,6 +389,7 @@ export function dataMarket(
       });
       if (!r.ok) {
         status = 'HTTP ' + r.status;
+        if (sosoId) checkSoso(sosoId, r, await readJson(r, 65536).catch(() => null));
         throw Error(
           r.status === 429
             ? '额度或频率限制 / Rate limited'
@@ -358,9 +397,13 @@ export function dataMarket(
               : '上游不可用 / Upstream HTTP ' + r.status,
         );
       }
-      const json = await readJson(r);
-      const credential=(target.headers.Authorization??target.headers.apikey??target.headers['X-API-Key']??'').replace(/^Bearer /,'');
-      if(credential&&JSON.stringify(json).includes(credential))throw Error('供应商响应包含敏感信息 / Sensitive provider response');
+      // Full XBRL bundles can exceed 5 MB after decompression. Use the same
+      // bounded size as the corresponding pay-per-call response.
+      const bundle=a.source==='SiftingIO' && a.path==='/v1/fnd/stocks/{ticker}/financials';
+      const json = await readJson(r, bundle || sosoId ? 8000000 : 2000000, !sosoId);
+      if (sosoId) checkSoso(sosoId, r, json);
+      const credential=(target.headers.Authorization??target.headers.apikey??target.headers['X-API-Key']??target.headers['x-soso-api-key']??'').replace(/^Bearer /,'');
+      if(credential&&(JSON.stringify(json).includes(credential)||originals.get(json)?.text.includes(credential)))throw Error('供应商响应包含敏感信息 / Sensitive provider response');
       assertRequestAccess();
       signal?.throwIfAborted();
       const current = capability(req, id, who);
@@ -370,7 +413,7 @@ export function dataMarket(
         typeof json !== 'object' ||
         json.success === false ||
         json.error ||
-        json.data === null ||
+        (!sosoId && json.data === null) ||
         !Object.keys(json).length ||
         (a.source === 'CoinAnk' && json.success !== true)
       )
@@ -380,9 +423,9 @@ export function dataMarket(
         at = Date.now();
       if (current.ai && data && data.length < 24000 && readings.size < 100)
         readings.set(result, { path: id, owner: who, expires: at + 600000, data, coverage });
-      const out = { id: result, at, json, coverage, readable: readings.has(result) };
+      const out = { id: result, at, json, original:originals.get(json), coverage, readable: readings.has(result) };
       status = 'ok';
-      if (current.save && cache.size < 20) cache.set(key, { until: at + 15000, result: out });
+      if (!bundle && current.save && cache.size < 20) cache.set(key, { until: at + 15000, result: out });
       return out;
     } finally {
       running.delete(key);
@@ -492,7 +535,8 @@ export function dataMarket(
     db(d=>d.prepare('INSERT OR IGNORE INTO coink_delivery_wait(id,checked) VALUES(?,?)').run(id,Date.now()));
   }
   function finish(who:string,id:string,json:unknown,save:boolean) {
-    const serialized=save?JSON.stringify(json):'';
+    const original=originals.get(json as object);
+    const serialized=!save?'':!original?JSON.stringify(json):original.format==='json'?original.text:JSON.stringify(JSON.stringify(original));
     // Leave headroom for the rest of the order on stores with a 2 MiB row limit.
     if(!community && Buffer.byteLength(serialized)>1500000)save=false;
     db(d=>databaseTransaction(d,()=>{
@@ -557,6 +601,17 @@ export function dataMarket(
     try{await verifyPending(row,row.owner)}finally{running.delete(row.id)}
   }
   app.locals.reconcileMarketOrders=reconcileDue;
+  function reading(id:string, who:string, req:Request){
+    const r=readings.get(id);
+    if(!r || r.owner!==who || r.expires<=Date.now() || !localOK(req))return;
+    for(const source of r.sources??[id]){
+      const parent=readings.get(source);
+      if(!parent || parent.owner!==who || parent.expires<=Date.now())return;
+      const row=capability(req,parent.path,who);
+      if(!row.ai || !['ready','quote'].includes(row.status))return;
+    }
+    return r;
+  }
   function mount(owner: () => string) {
     mountExtension?.(owner);
     app.use('/api/data-market', (req, res, next) => {
@@ -566,7 +621,7 @@ export function dataMarket(
     });
     app.post('/api/data-market/consent', (req, res) => {
       const { source, enabled } = z
-        .object({ source: z.enum(['CoinAnk', 'SiftingIO', 'CryptoQuant']), enabled: z.boolean() })
+        .object({ source: z.enum(['CoinAnk', 'CryptoQuant', 'SiftingIO', 'SoSoValue']), enabled: z.boolean() })
         .strict()
         .parse(req.body);
       db((d) =>
@@ -584,7 +639,7 @@ export function dataMarket(
       res.json({
         providers: [...new Set(settings(req,ownerId(owner())).map(a=>a.source))],
         credentials: db((d) => config(d, ownerId(owner())))
-          .filter((c) => ['CoinAnk','CryptoQuant','SiftingIO'].includes(c.source)&&(!(process.env.COINK_PRIVATE_SOURCES??'').split(',').includes(c.source)||finance.some(r=>r.source===c.source&&(!allowed||allowed(req,'market',r.id)))))
+          .filter((c) => ['CoinAnk', 'CryptoQuant', 'SiftingIO', 'SoSoValue'].includes(c.source)&&(!(process.env.COINK_PRIVATE_SOURCES??'').split(',').includes(c.source)||finance.some(r=>r.source===c.source&&(!allowed||allowed(req,'market',r.id)))))
           .map((c) => {
             const offers=settings(req,ownerId(owner())).filter(r=>r.source===c.source&&r.method==='api');
             const routes=new Set(offers.map(r=>r.id));
@@ -594,17 +649,17 @@ export function dataMarket(
       }),
     );
     app.post('/api/data-market/verify',async(req,res)=>{
-      const source=z.enum(['CoinAnk','CryptoQuant','SiftingIO']).parse(req.body.source),who=ownerId(owner());
+      const source=z.enum(['CoinAnk', 'CryptoQuant', 'SiftingIO', 'SoSoValue']).parse(req.body.source),who=ownerId(owner());
       if(!db(d=>config(d,who).find(x=>x.source===source)?.personal))return void res.sendStatus(400);
-      const r=finance.find(x=>x.source===source&&x.method==='api'&&(source==='CoinAnk'?x.id==='v17-144':source==='CryptoQuant'?x.path==='/btc/exchange-flows/reserve':x.id==='v17-601'));
+      const r=finance.find(x=>x.source===source&&x.method==='api'&&(source==='CoinAnk'?x.id==='v17-144':source==='CryptoQuant'?x.id==='v17-264':source==='SoSoValue'?x.id==='v17-1337':x.id==='v17-595'));
       if(!r)return void res.sendStatus(404);
-      try{await readApi(req,who,r.id,source==='CoinAnk'?{symbol:'BTCUSDT',exchange:'Binance',productType:'SWAP'}:source==='CryptoQuant'?{exchange:'all_exchange',window:'day',limit:'1'}:{venue:'crypto',symbol:'BTCUSD'});res.json({ok:true})}
-      catch{res.status(422).json({error:'请核对密钥、套餐及验证端点权限 / Check key and plan access'})}
+      try{await readApi(req,who,r.id,source==='CoinAnk'?{symbol:'BTCUSDT',exchange:'Binance',productType:'SWAP'}:source==='CryptoQuant'?{window:'day',limit:'1'}:source==='SoSoValue'?{}:{limit:'1'});res.json({ok:true})}
+      catch(e){if(e instanceof SosoError)return sendProviderError(res,e);res.status(422).json({error:'请核对密钥、套餐及验证端点权限 / Check key and plan access'})}
     });
     app.post('/api/data-market/providers', (req, res) => {
       const body = z
         .object({
-          source: z.enum(['CoinAnk', 'CryptoQuant', 'SiftingIO']),
+          source: z.enum(['CoinAnk', 'CryptoQuant', 'SiftingIO', 'SoSoValue']),
           value: z.union([
             z.literal(''),
             z
@@ -622,19 +677,36 @@ export function dataMarket(
       if(body.data.value&&allowed&&!finance.some(r=>r.source===source&&allowed(req,'market',r.id)))return void res.sendStatus(403);
       const who = ownerId(owner());
       try {
-        db((d) => {
-          keys(d, who, body.data.source, body.data.value);
-          d.prepare('DELETE FROM coink_source_consent WHERE owner=? AND provider=?').run(who, body.data.source);
-        });
+        const {value} = body.data;
+        db(d => databaseTransaction(d, () => {
+          // Keep the previous credential and consent together if any step fails.
+          if (value) keys(d, who, source);
+          keys(d, who, source, value);
+          if (keys(d, who, source) !== (value || undefined)) throw Error('Storage verification failed');
+          d.prepare('DELETE FROM coink_source_consent WHERE owner=? AND provider=?').run(who, source);
+        }));
         res.json({ ok: true });
       } catch {
-        res.status(503).json({ error: '密钥存储不可用 / Key storage unavailable' });
+        res.status(503).json({ code:'provider_storage_failed', error: '未能更新加密存储，原配置未变。请稍后重试 / Encrypted storage update failed. Previous settings retained. Try again later.' });
       }
     });
     app.get(['/api/data-market/catalog', '/api/data-market/offers'], (req, res) => {
       const routes = settings(req, ownerId(owner()));
       res.setHeader('Cache-Control', 'private, no-store');
-      res.json({ version:'1.10.2', routes });
+      res.json({ version:'1.10.3', routes });
+    });
+    app.post('/api/data-market/selection',(req,res)=>{
+      const parsed=choice.safeParse(req.body);
+      if(!parsed.success)return void res.status(400).json({error:'请选择有效范围 / Invalid range'});
+      const who=ownerId(owner());
+      for(const [key,r] of readings)if(r.expires<=Date.now())readings.delete(key);
+      const selected=selectReading(parsed.data,id=>reading(id,who,req));
+      if(!selected)return void res.status(409).json({error:'回执或所选样本不可用 / Receipt or sample unavailable'});
+      if(selected.data.length>24000)return void res.status(413).json({error:'样本过长 / Sample too large'});
+      if(readings.size>=100)return void res.status(429).json({error:'回执暂存已满，请稍后再试 / Receipt limit reached'});
+      const id=randomUUID();
+      readings.set(id,selected);
+      res.json({id});
     });
     app.post('/api/data-market/query', async (req, res) => {
       const who = ownerId(owner()),
@@ -644,6 +716,7 @@ export function dataMarket(
       try {
         res.json(await readApi(req, who, id, params));
       } catch (e) {
+        if (e instanceof SosoError) return sendProviderError(res, e);
         const msg = (e as Error).message;
         res
           .status(502)
@@ -691,16 +764,16 @@ export function dataMarket(
           const projection=projectMarketData(json);
           let delivered=false;
           if(redeliver)try{delivered=app.locals.afterMarketRecovery?.(req,id,projection.data,projection.coverage)===true}catch{/* buyer retains access */}
-          res.json({state:'confirmed',json,coverage:projection.coverage,delivered});
+          res.json({state:'confirmed',json,original:originals.get(json as object),coverage:projection.coverage,delivered});
         };
-        if(row.state==='confirmed'&&row.result&&canSave)return deliver(JSON.parse(row.result));
+        if(row.state==='confirmed'&&row.result&&canSave)return deliver(restored(row.result));
         if(row.state==='confirmed'&&cached&&cached.until>Date.now())return deliver(cached.json);
         const url=row.resultUrl&&resultLocation(row.route,row.params,row.resultUrl);
         if(!url || !['paid_no_data','confirmed'].includes(row.state))return void res.json({state:row.state,manual:true});
         const json=await query(url,async r=>{
           if(r.status===202)return null;
           if(r.status!==200)throw Error();
-          const data=await readJson(r,8000000);
+          const data=await readJson(r,8000000,true);
           if(processing(data))return null;
           if(!usable(data))throw Error();
           return data;
@@ -715,7 +788,7 @@ export function dataMarket(
           finish(who,id,json,!!canSave&&capability(req,row.route,who).save);
         }
         deliver(json);
-      }catch{res.status(503).json({error:'核对或补取暂未成功。原订单已保留，未发起付款。 / No new payment. Try checking later.'})}
+      }catch(e){res.status(503).json({error:e instanceof IncompleteResult?e.message:'核对或补取暂未成功。原订单已保留，未发起付款。 / No new payment. Try checking later.'})}
       finally{running.delete(id)}
     });
     app.post('/api/data-market/quote',async(req,res)=>{
@@ -823,7 +896,7 @@ export function dataMarket(
             }));
             if(response.status===202){waiting=true;markWaiting(id);throw Error()}
             if (!response.ok) throw Error();
-            return readJson(response, body ? 16000000 : 8000000);
+            return readJson(response, body ? 16000000 : 8000000,true);
           },
           proof,
           body,
@@ -840,7 +913,7 @@ export function dataMarket(
         }
         let delivered=false;
         try{delivered=app.locals.afterExternalPayment?.(req,id,data,coverage)===true}catch{/* optional delivery must not invalidate a settled order */}
-        res.json({ id, at: Date.now(), tx, json, coverage, delivered, storage:{...storage,recoverable}, readable: readings.has(id) });
+        res.json({ id, at: Date.now(), tx, json, original: originals.get(json), coverage, delivered, storage:{...storage,recoverable}, readable: readings.has(id) });
       } catch (error) {
         if(!tx&&error instanceof Error&&['AbortError','TimeoutError'].includes(error.name))issue='provider_timeout';
         if (tx)
@@ -853,7 +926,7 @@ export function dataMarket(
         res
           .status(502)
           .json({
-            issue,code: tx?'paid_no_data':'payment_unknown', orderId:id, processing:waiting, error: waiting?'已付款，供应商处理中，请稍后补取 / Paid. Provider processing; retrieve later.':tx
+            issue,code: tx?'paid_no_data':'payment_unknown', orderId:id, processing:waiting, error: tx&&error instanceof IncompleteResult?'已付款，数据未完整接收，请从原单补取，勿重复付款 / Paid; incomplete response. Retrieve the original order.':waiting?'已付款，供应商处理中，请稍后补取 / Paid. Provider processing; retrieve later.':tx
               ? '已付但无可用数据 / Paid without usable data'
               : '付款待核对，请勿重试 / Payment pending, do not retry',
           });
@@ -890,11 +963,11 @@ export function dataMarket(
       };
     },
     receipt: (id: string, scope: string, req: Request) => {
-      const r = readings.get(id);
-      if (r?.owner !== ownerId(scope) || r.expires <= Date.now() || !localOK(req)) return;
-      const row = capability(req, r.path, r.owner);
-      if (!row.ai || !['ready', 'quote'].includes(row.status)) return;
-      return { path: r.path, source: row.source, metric: row.title, data: r.data, coverage:r.coverage };
+      const r=reading(id,ownerId(scope),req);
+      if(!r)return;
+      const routes=(r.sources??[id]).map(key=>finance.find(v=>v.id===readings.get(key)?.path)!);
+      return { path:r.path,source:routes.map(a=>a.source).join(' / '),metric:routes.map(a=>a.title).join(' / '),
+        data:r.data,coverage:r.coverage,question:r.question };
     },
   };
 }

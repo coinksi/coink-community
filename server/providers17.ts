@@ -7,6 +7,7 @@ const apiNames: Record<string, string> = {
   CoinAnk: 'COINANK',
   CryptoQuant: 'CRYPTOQUANT',
   SiftingIO: 'SIFTING',
+  SoSoValue: 'SOSOVALUE',
 };
 const has = (list: string, id: string) => (process.env['COINK_DATA_' + list] || '').split(',').includes(id);
 const master = () => process.env.COINK_DATA_ENCRYPTION_KEY;
@@ -30,7 +31,7 @@ export function keys(d: SyncDatabase, who: string, source: string, change?: stri
     const iv = randomBytes(12),
       c = createCipheriv('aes-256-gcm', key, iv);
     c.setAAD(aad);
-    const content = Buffer.concat([c.update(change), c.final()]);
+    const content = Buffer.concat([c.update(Buffer.from(change, 'utf8')), c.final()]);
     d.prepare('INSERT OR REPLACE INTO coink_source_keys VALUES(?,?,?)').run(
       who,
       source,
@@ -98,7 +99,7 @@ export function offer(a: DataCapability, settings: ReturnType<typeof config>, al
               ? 'ready'
               : 'key',
     save: enabled && has('SAVE', a.id),
-    ai: !!key?.allowAI && enabled && ((community && process.env.COINK_DATA_AI===undefined && (direct.includes(a.id) || (api && process.env.COINK_DATA_PERSONAL_AI===undefined))) || has('AI', a.id) || (!!key?.personal && api && has('PERSONAL_AI', a.id))),
+    ai: !!key?.allowAI && enabled && ((community && a.source !== 'SoSoValue' && process.env.COINK_DATA_AI===undefined && (direct.includes(a.id) || (api && process.env.COINK_DATA_PERSONAL_AI===undefined))) || has('AI', a.id) || (!!key?.personal && api && has('PERSONAL_AI', a.id))),
   };
 }
 const eligible = new Set(finance.map((row) => row.id));
@@ -110,6 +111,7 @@ export function apiTarget(a: DataOffer, params: Record<string, string>, personal
   const hosts: Record<string, string> = {
     CoinAnk: 'https://open-api.coinank.com',
     SiftingIO: 'https://api.sifting.io',
+    SoSoValue: 'https://openapi.sosovalue.com/openapi/v1',
     CryptoQuant:
       a.version === '情绪'
         ? 'https://consensus.cryptoquant.com/api/v1'
@@ -117,7 +119,8 @@ export function apiTarget(a: DataOffer, params: Record<string, string>, personal
   };
   const url = targetURL(a, hosts[source], params);
   const headers: Record<string, string> = { Accept: 'application/json' };
-  headers[source === 'CoinAnk' ? 'apikey' : source === 'SiftingIO' ? 'X-API-Key' : 'Authorization'] = [
+  if (source === 'SoSoValue') headers['x-soso-api-key'] = token;
+  else headers[source === 'CoinAnk' ? 'apikey' : source === 'SiftingIO' ? 'X-API-Key' : 'Authorization'] = [
     'CoinAnk',
     'SiftingIO',
   ].includes(source)
