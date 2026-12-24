@@ -4,7 +4,11 @@ import type { Store } from '../../server/store.ts';
 export interface IdentityAdapter { authenticate?: RequestHandler; gate?: RequestHandler }
 export interface StorageAdapter { startBackground?: (store: Store, startLocalWorkers: (workspaceStore: Store) => Array<() => void>) => () => void; close?: () => void }
 export type ResearchExchange = (message:unknown, signal:AbortSignal)=>Promise<unknown>;
-export type ResearchRuntime = <T>(seconds:number,signal:AbortSignal,work:(exchange:ResearchExchange,signal:AbortSignal)=>Promise<T>)=>Promise<T>;
+/** A trusted runtime may dispatch locally after the host admits each call. */
+export type ResearchEndpoint = (id:string|undefined,model:string)=>string;
+export type ResearchSelection={id?:string;model:string};
+export type ResearchRuntime = <T>(seconds:number,signal:AbortSignal,
+  work:(exchange:ResearchExchange,signal:AbortSignal,endpoint?:ResearchEndpoint)=>Promise<T>,selection?:ResearchSelection)=>Promise<T>;
 export type QuantInput={closes:number[];horizon:number;feeBps:number};
 export type QuantCompute=(input:QuantInput,signal:AbortSignal)=>Promise<unknown>;
 export interface ModelAdapter {

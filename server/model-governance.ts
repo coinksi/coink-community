@@ -298,9 +298,13 @@ export function studyTokenBudget(){
   // space for the user's explicitly selected backup even in that case.
   return study.reserveFallback?Math.max(1,Math.floor(available/2)):available;
 }
-export async function governedModelCall<T>(input:{protocol:'responses'|'chat-completions';body:string;maxOutputTokens:number;signal?:AbortSignal},action:(lease:ModelCallLease)=>Promise<T>):Promise<T>{
+type ModelCallInput={protocol:'responses'|'chat-completions';maxOutputTokens:number;signal?:AbortSignal} &
+  ({body:string;inputBytes?:never}|{inputBytes:number;body?:never});
+export async function governedModelCall<T>(input:ModelCallInput,action:(lease:ModelCallLease)=>Promise<T>):Promise<T>{
   const governance=controller(),run:Run=runs.getStore()??{id:randomUUID(),operation:'analysis',calls:0,inputBytes:0,outputTokens:0,deadline:Date.now()+governance.limits.maxRunMs};
-  const inputBytes=new TextEncoder().encode(input.body).byteLength;
+  const inputBytes=input.body===undefined?input.inputBytes:new TextEncoder().encode(input.body).byteLength;
+  if(!Number.isSafeInteger(inputBytes)||inputBytes<1||!Number.isSafeInteger(input.maxOutputTokens)||input.maxOutputTokens<1)
+    throw new RuntimeError(400,'model_context_limit','模型请求计量无效');
   if(run.calls>=(run.agentCalls?Math.min(run.agentCalls,governance.agentCallCap):governance.limits.maxRunCalls)||run.inputBytes+inputBytes>governance.limits.maxRunInputBytes||run.outputTokens+input.maxOutputTokens>governance.limits.maxRunOutputTokens||Date.now()>=run.deadline)
     throw new RuntimeError(429,'model_run_budget','本轮模型调用已达到回合、正文、输出或时长上限；未启动新的外部调用，未自动续写。');
   run.calls++;run.inputBytes+=inputBytes;run.outputTokens+=input.maxOutputTokens;
