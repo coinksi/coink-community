@@ -1,16 +1,32 @@
-<p align="center"><img src="docs/banner.svg" width="920" alt="CoinK"></p>
+> [!IMPORTANT]
+> **Sponsorship** · [Contact CoinK](https://coink.si/contact?lang=en)
+
+---
+
+<p align="center"><img src="public/coink-180.png" width="96" height="96" alt="CoinK"></p>
 <h1 align="center">CoinK Community</h1>
 <p align="center">Millisecond market intelligence and AI research on your own machine.</p>
+
 <p align="center"><a href="https://coink.si">Website</a> · <a href="http://127.0.0.1:5173/guide.html#en">Documentation</a> · <a href="#installation">Quick start</a> · <a href="../../issues">Issues</a> · <a href="CONTRIBUTING.md#modules">Module map</a> · <a href="CONTRIBUTING.md">Contribute</a> · <a href="README.zh-CN.md">简体中文</a></p>
 <p align="center"><img alt="v1.10.3" src="https://img.shields.io/badge/version-1.10.3-2aa67c?style=flat-square"> <img alt="Apache 2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue?style=flat-square"> <img alt="Node 24.14+" src="https://img.shields.io/badge/node-24.14%2B-485060?style=flat-square"></p>
+<p align="center"><a href="https://github.com/coinksi/coink-community/releases/latest">Latest release</a> · <a href="docs/history-recorder.md">History recorder</a> · <a href="API.md">Agent API</a></p>
 
-[Latest release](https://github.com/coinksi/coink-community/releases/latest) · [History recorder](docs/history-recorder.md) · [Agent API](API.md)
+<p align="center"><img src="public/showcase/chart.jpg" alt="Market terminal"></p>
 
-The version above identifies this source tree. Open `/guide.html` on your running server for order recovery, offline migration and browser export/import.
+---
 
-**News updates:** CoinK Community checks 1ms and Equation News every 30 seconds while the news workspace is visible. No account or news API key is needed. For real-time push, [try CoinK on the web](https://coink.si/news) with approved beta access.
+<details>
+<summary>Contents</summary>
 
-![Market terminal](public/showcase/chart.jpg)
+- [Installation](#installation)
+- [Workspace](#workspace)
+- [Configuration](#configuration)
+- [Developer guide](#developer-guide)
+- [Contributors](#contributors)
+- [Star history](#star-history)
+- [License](#license)
+
+</details>
 
 Study live order flow, compare data providers and connect breaking news to price action. Run CoinK locally without a hosted account.
 
@@ -28,6 +44,8 @@ npm start
 
 Open the loopback URL printed by the server. Keep the service on localhost. The first build installs the chart engine from its own lockfile.
 
+The version above identifies this source tree. Open `/guide.html` on your running server for order recovery, offline migration and browser export/import.
+
 ## Workspace
 
 | [Terminal](public/showcase/chart.jpg) | [Data market](public/showcase/market.png) | [News](public/showcase/news.png) | [AI research](public/showcase/research.png) |
@@ -41,6 +59,8 @@ Open the loopback URL printed by the server. Keep the service on localhost. The 
 ![Research](public/showcase/research.png)
 
 </details>
+
+**News updates:** CoinK Community checks 1ms and Equation News every 30 seconds while the news workspace is visible. No account or news API key is needed. For real-time push, [try CoinK on the web](https://coink.si/news) with approved beta access.
 
 ## Configuration
 
@@ -59,6 +79,26 @@ Other entry points: [Chart](packages/terminal/) · [Data market](packages/data-m
 Run `npm run dev` for local development and `npm run build` for a production build. See [Contributing](CONTRIBUTING.md), [Security](SECURITY.md), [Code of conduct](CODE_OF_CONDUCT.md) and [Changelog](CHANGELOG.md).
 
 [Architecture](ARCHITECTURE.md) · [Development](DEVELOPMENT.md) · [Contracts](API.md) · [Design](DESIGN.md) · [Releases](RELEASING.md)
+
+## Contributors
+
+<table>
+  <tr>
+    <td align="center"><a href="https://github.com/coinksi"><img src="https://avatars.githubusercontent.com/u/84694804?v=4&amp;s=96" width="48" height="48" alt=""><br>coinksi</a></td>
+    <td align="center"><a href="https://github.com/wangzhijun1999-source"><img src="https://avatars.githubusercontent.com/u/295070357?v=4&amp;s=96" width="48" height="48" alt=""><br>wangzhijun1999-source</a></td>
+  </tr>
+</table>
+
+[All contributors](https://github.com/coinksi/coink-community/graphs/contributors)
+
+## Star history
+
+<a href="https://www.star-history.com/#coinksi/coink-community&amp;Date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=coinksi/coink-community&amp;type=date&amp;theme=dark">
+    <img src="https://api.star-history.com/svg?repos=coinksi/coink-community&amp;type=date" alt="CoinK Community GitHub star history">
+  </picture>
+</a>
 
 ## License
 

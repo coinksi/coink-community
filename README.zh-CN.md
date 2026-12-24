@@ -1,16 +1,32 @@
-<p align="center"><img src="docs/banner.svg" width="920" alt="CoinK"></p>
+> [!IMPORTANT]
+> **赞助咨询** · [联系 CoinK](https://coink.si/contact)
+
+---
+
+<p align="center"><img src="public/coink-180.png" width="96" height="96" alt="CoinK"></p>
 <h1 align="center">CoinK 社区版</h1>
 <p align="center">在本机运行的毫秒级市场终端与 AI 研究工作区。</p>
+
 <p align="center"><a href="https://coink.si">官网</a> · <a href="http://127.0.0.1:5173/guide.html">使用指南</a> · <a href="#安装">快速开始</a> · <a href="../../issues">问题反馈</a> · <a href="CONTRIBUTING.md#modules">模块与分支</a> · <a href="CONTRIBUTING.md">贡献</a> · <a href="README.md">English</a></p>
 <p align="center">v1.10.3 · Apache-2.0 · Node.js 24.14+</p>
+<p align="center"><a href="https://github.com/coinksi/coink-community/releases/latest">最新正式版</a> · <a href="docs/history-recorder.md">历史录制</a> · <a href="API.md">外部 Agent</a></p>
 
-[最新正式版](https://github.com/coinksi/coink-community/releases/latest) · [历史录制](docs/history-recorder.md) · [外部 Agent](API.md)
+<p align="center"><img src="public/showcase/chart.jpg" alt="专业看盘"></p>
 
-上方为当前源码版本。启动后在本机地址打开 `/guide.html`，按说明处理异常订单、迁移研究与订单、导出和恢复浏览器画线与收藏。
+---
 
-**新闻更新方式：** 社区版打开新闻页面后，每 30 秒轮询 1ms 和方程式新闻，无需注册或配置新闻 API Key。想在快讯发布时实时接收推送？[前往 CoinK 官网体验](https://coink.si/news)，内测审核通过后即可使用。
+<details>
+<summary>目录</summary>
 
-![专业看盘](public/showcase/chart.jpg)
+- [安装](#安装)
+- [四个工作区](#四个工作区)
+- [配置与存储](#配置与存储)
+- [开发导航](#开发导航)
+- [贡献者](#贡献者)
+- [星标历史](#星标历史)
+- [许可](#许可)
+
+</details>
 
 ## 安装
 
@@ -26,11 +42,15 @@ npm start
 
 首次构建会按独立锁文件安装图表依赖。打开终端输出的本机地址，保持服务仅在本机访问，无需官网登录。
 
+上方为当前源码版本。启动后在本机地址打开 `/guide.html`，按说明处理异常订单、迁移研究与订单、导出和恢复浏览器画线与收藏。
+
 ## 四个工作区
 
 | [专业看盘](public/showcase/chart.jpg) | [数据市场](public/showcase/market.png) | [新闻资讯](public/showcase/news.png) | [AI 研究](public/showcase/research.png) |
 |---|---|---|---|
 | 热力图、足迹、成交量、画线 | 对比供应商、API 和 x402 报价 | 三栏快讯与行情定位 | 连续追问、证据核对、会话历史 |
+
+**新闻更新方式：** 社区版打开新闻页面后，每 30 秒轮询 1ms 和方程式新闻，无需注册或配置新闻 API Key。想在快讯发布时实时接收推送？[前往 CoinK 官网体验](https://coink.si/news)，内测审核通过后即可使用。
 
 ## 配置与存储
 
@@ -49,6 +69,26 @@ npm start
 运行 `npm run dev` 启动开发环境，`npm run build` 构建正式版本。参阅[贡献流程](CONTRIBUTING.md)、[安全报告](SECURITY.md)、[社区行为准则](CODE_OF_CONDUCT.md)和[更新记录](CHANGELOG.md)。
 
 [Architecture](ARCHITECTURE.md) · [Development](DEVELOPMENT.md) · [Contracts](API.md) · [Design](DESIGN.md) · [Releases](RELEASING.md)
+
+## 贡献者
+
+<table>
+  <tr>
+    <td align="center"><a href="https://github.com/coinksi"><img src="https://avatars.githubusercontent.com/u/84694804?v=4&amp;s=96" width="48" height="48" alt=""><br>coinksi</a></td>
+    <td align="center"><a href="https://github.com/wangzhijun1999-source"><img src="https://avatars.githubusercontent.com/u/295070357?v=4&amp;s=96" width="48" height="48" alt=""><br>wangzhijun1999-source</a></td>
+  </tr>
+</table>
+
+[查看全部贡献者](https://github.com/coinksi/coink-community/graphs/contributors)
+
+## 星标历史
+
+<a href="https://www.star-history.com/#coinksi/coink-community&amp;Date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=coinksi/coink-community&amp;type=date&amp;theme=dark">
+    <img src="https://api.star-history.com/svg?repos=coinksi/coink-community&amp;type=date" alt="CoinK 社区版 GitHub 星标历史">
+  </picture>
+</a>
 
 ## 许可
 
