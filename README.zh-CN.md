@@ -1,9 +1,11 @@
+<a href="https://apikey.fun/register?aff=A7KYEKXYYDLH"><img src="docs/sponsors/apikey-fan.png" width="600" alt="CoinK 赞助商 APIKEY.FAN"></a>
+
 > [!IMPORTANT]
 > **赞助咨询** · [联系 CoinK](https://coink.si/contact)
 
 ---
 
-<p align="center"><img src="public/coink-180.png" width="96" height="96" alt="CoinK"></p>
+<p align="center"><img src="docs/brand/coink-lockup.svg" width="246" alt="CoinK"></p>
 <h1 align="center">CoinK 社区版</h1>
 <p align="center">在本机运行的毫秒级市场终端与 AI 研究工作区。</p>
 
@@ -117,7 +119,7 @@ Windows 用户也可以在项目目录双击 `CoinK.cmd` 启动。首次构建�
 
 ## 联系方式
 
-CoinK 社区版 · [admin@coink.si](mailto:admin@coink.si)
+CoinK 社区版 · [官方联系邮件](mailto:admin@coink.si)
 
 **项目链接** · [coinksi/coink-community](https://github.com/coinksi/coink-community)
 

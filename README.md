@@ -1,9 +1,11 @@
+<a href="https://apikey.fun/register?aff=A7KYEKXYYDLH"><img src="docs/sponsors/apikey-fan.png" width="600" alt="APIKEY.FAN, a CoinK sponsor"></a>
+
 > [!IMPORTANT]
 > **Sponsorship** · [Contact CoinK](https://coink.si/contact?lang=en)
 
 ---
 
-<p align="center"><img src="public/coink-180.png" width="96" height="96" alt="CoinK"></p>
+<p align="center"><img src="docs/brand/coink-lockup.svg" width="246" alt="CoinK"></p>
 <h1 align="center">CoinK Community</h1>
 <p align="center">Millisecond market intelligence and AI research on your own machine.</p>
 
@@ -119,7 +121,7 @@ Run `npm run dev` for local development and `npm run build` for a production bui
 
 ## Contact
 
-CoinK Community · [admin@coink.si](mailto:admin@coink.si)
+CoinK Community · [Official contact email](mailto:admin@coink.si)
 
 **Project link** · [coinksi/coink-community](https://github.com/coinksi/coink-community)
 
