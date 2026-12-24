@@ -7,7 +7,7 @@
 <h1 align="center">CoinK Community</h1>
 <p align="center">Millisecond market intelligence and AI research on your own machine.</p>
 
-<p align="center"><a href="https://coink.si">Website</a> · <a href="http://127.0.0.1:5173/guide.html#en">Documentation</a> · <a href="#installation">Quick start</a> · <a href="../../issues">Issues</a> · <a href="CONTRIBUTING.md#modules">Module map</a> · <a href="CONTRIBUTING.md">Contribute</a> · <a href="README.zh-CN.md">简体中文</a></p>
+<p align="center"><a href="https://coink.si">Website</a> · <a href="http://127.0.0.1:5173/guide.html#en">Documentation</a> · <a href="#quick-start">Quick start</a> · <a href="../../issues">Issues</a> · <a href="CONTRIBUTING.md#modules">Module map</a> · <a href="CONTRIBUTING.md">Contribute</a> · <a href="README.zh-CN.md">简体中文</a></p>
 <p align="center"><img alt="v1.10.3" src="https://img.shields.io/badge/version-1.10.3-2aa67c?style=flat-square"> <img alt="Apache 2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue?style=flat-square"> <img alt="Node 24.14+" src="https://img.shields.io/badge/node-24.14%2B-485060?style=flat-square"></p>
 <p align="center"><a href="https://github.com/coinksi/coink-community/releases/latest">Latest release</a> · <a href="docs/history-recorder.md">History recorder</a> · <a href="API.md">Agent API</a></p>
 
@@ -16,37 +16,22 @@
 <details>
 <summary>Contents</summary>
 
-- [Installation](#installation)
 - [Workspace](#workspace)
   - [Market terminal](#market-terminal)
   - [Real-time news](#real-time-news)
   - [AI research](#ai-research)
   - [Data market](#data-market)
+- [Quick start](#quick-start)
 - [Configuration](#configuration)
 - [Developer guide](#developer-guide)
 - [Contributors](#contributors)
 - [Star history](#star-history)
+- [Contact](#contact)
 - [License](#license)
 
 </details>
 
 Study live order flow, compare data providers and connect breaking news to price action. Run CoinK locally without a hosted account.
-
-## Installation
-
-Install Node.js 24.14 or later, npm and Git. Run from a writable directory.
-
-```sh
-git clone https://github.com/coinksi/coink-community.git
-cd coink-community
-npm ci
-npm run build
-npm start
-```
-
-Open the loopback URL printed by the server. Keep the service on localhost. The first build installs the chart engine from its own lockfile.
-
-The version above identifies this source tree. Open `/guide.html` on your running server for order recovery, offline migration and browser export/import.
 
 ## Workspace
 
@@ -75,6 +60,24 @@ Investigate market moves using news and price data, inspect the cited sources an
 Browse API endpoints by provider or category, inspect available data and compare API plans with per-call x402 quotes.
 
 ![Data market catalog with provider filters, endpoint details and a per-call quote](docs/showcase/en/data-market.png)
+
+<a name="installation"></a>
+
+## Quick start
+
+Install Node.js 24.14 or later, npm and Git. Run these commands from a writable directory.
+
+```sh
+git clone https://github.com/coinksi/coink-community.git
+cd coink-community
+npm ci
+npm run build
+npm start
+```
+
+**Open CoinK in your browser** at [http://127.0.0.1:5173](http://127.0.0.1:5173), or use the local address printed in the terminal if you configured a different port. Keep the terminal open while using CoinK. The app opens to the market terminal, and the top navigation links to News, Data market and AI research.
+
+On Windows, you can also double-click `CoinK.cmd` from the project folder. The first build installs the chart engine from its own lockfile. Open `/guide.html` on your running server for order recovery, offline migration and browser export/import.
 
 ## Configuration
 
@@ -113,6 +116,12 @@ Run `npm run dev` for local development and `npm run build` for a production bui
     <img src="https://api.star-history.com/svg?repos=coinksi/coink-community&amp;type=date" alt="CoinK Community GitHub star history">
   </picture>
 </a>
+
+## Contact
+
+CoinK Community · [admin@coink.si](mailto:admin@coink.si)
+
+**Project link** · [coinksi/coink-community](https://github.com/coinksi/coink-community)
 
 ## License
 
