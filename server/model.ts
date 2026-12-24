@@ -40,6 +40,7 @@ import { analysisTimeDisplay, analysisTimeInstruction } from './analysis-time.ts
 import { modelProtocol, modelRequestBody, modelRequestUrl, readModelReply, ModelResponseError, type ModelMessage, type ModelReply } from './model-protocol.ts';
 import { governedModelCall, modelTokenUsage, studyTokenBudget, withModelRun } from './model-governance.ts';
 import { activeStudyRole, supportsStudyEffort } from './study-models.ts';
+import {chosenRoute,type ModelSend} from './model-routing.ts';
 import { IncompleteStudy,readStudyStream } from './study-stream.ts';
 import {studyRunMs} from '../shared/market-study.ts';
 import { RuntimeError } from './runtime-error.ts';
@@ -150,7 +151,8 @@ async function completion(settings: Settings, messages: ModelMessage[], maxToken
   const body=JSON.stringify(study?.emit?{...request,stream:true,
     ...(protocol==='chat-completions'?{stream_options:{include_usage:true}}:{})}:request);
   const maxOutputTokens='max_tokens' in request?request.max_tokens:request.max_output_tokens;
-  return governedModelCall({ protocol, body, maxOutputTokens, signal: requestSignal }, async lease => {
+  const transport=chosenRoute(study?.id)?.transport;
+  const execute=(send?:ModelSend)=>governedModelCall({ protocol, body, maxOutputTokens, signal: requestSignal }, async lease => {
     const dispatchSignal = lease.signal ?? requestSignal;
     let response: Response | undefined;
     try {
@@ -164,7 +166,8 @@ async function completion(settings: Settings, messages: ModelMessage[], maxToken
       if (!probe) assertCapability(binding, Boolean(tools?.length));
       beforeDispatch?.();
       if (probe) probe.callIds.push(lease.receipt.id);
-      response = await fetch(modelRequestUrl(endpointUrl(settings.baseUrl), protocol), { method: 'POST', redirect: 'manual', signal: dispatchSignal, headers: { 'Content-Type': 'application/json', ...(currentKey ? { Authorization: `Bearer ${currentKey}` } : {}) }, body });
+      const url=modelRequestUrl(endpointUrl(settings.baseUrl),protocol);
+      response = send ? await send(url,body,dispatchSignal) : await fetch(url, { method: 'POST', redirect: 'manual', signal: dispatchSignal, headers: { 'Content-Type': 'application/json', ...(currentKey ? { Authorization: `Bearer ${currentKey}` } : {}) }, body });
       if (!response.ok) {
         lease.finish('http-error', undefined, response.status);
         await response.body?.cancel().catch(() => {});
@@ -227,6 +230,7 @@ async function completion(settings: Settings, messages: ModelMessage[], maxToken
       throw new ModelResponseError('模型网络请求未完整成功，外部处理结果与用量未知；未自动重试。');
     }
   });
+  return transport?transport(requestSignal,execute):execute();
 }
 export async function reviewTurn(settings:Settings,system:string,context:string,signal:AbortSignal,before:()=>void,usage:UsageListener) {
   const study=activeStudyRole();

@@ -3,7 +3,9 @@ import type {ModelCallReceipt} from './model-governance.ts';
 import type {StudyEffort} from '../shared/market-study.ts';
 import {RuntimeError} from './runtime-error.ts';
 
-export type ModelRoute={price?:{input:number;cached:number;output:number}|null;id:string;model:string;baseUrl:string;key:()=>string;effort?:StudyEffort;personal:boolean};
+export type ModelSend=(url:string,body:string,signal:AbortSignal)=>Promise<Response>;
+export type ModelTransport=<T>(signal:AbortSignal,execute:(send:ModelSend)=>Promise<T>)=>Promise<T>;
+export type ModelRoute={price?:{input:number;cached:number;output:number}|null;id:string;model:string;baseUrl:string;key:()=>string;effort?:StudyEffort;personal:boolean;transport?:ModelTransport};
 export type ModelRouting={
   userId:string;
   selected:()=>ModelRoute;

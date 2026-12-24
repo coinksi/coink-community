@@ -8,6 +8,8 @@ import {investigate} from '../agent.ts';
 import type {ResearchRuntime} from '../../contracts/edition.ts';
 import {createResearchWorker} from '../runtime-server.ts';
 import {withModelTenant} from '../../../server/model-governance.ts';
+import {withRouting,type ModelRoute} from '../../../server/model-routing.ts';
+import {reviewTurn} from '../../../server/model.ts';
 import {agentInput,type AgentRecord} from '../../../shared/agent.ts';
 import {executionBudget, type ResearchProfile} from '../execution-budget.ts';
 
@@ -160,4 +162,22 @@ test('an invalid worker receipt or interrupted stream never causes a second disp
     await assert.rejects(withModelTenant(randomUUID(),()=>run('quick',1,2,runtime)));
     assert.equal(sent,failure==='network'||failure==='receipt'?1:0);
   }
+});
+
+test('structured model requests use the selected transport inside the original admission',async()=>{
+  const userId=randomUUID(),events:string[]=[];
+  const route:ModelRoute={id:'default',model:'synthetic',baseUrl:'https://model.example/v1',personal:false,key:()=>'',
+    transport:async(_,execute)=>execute(async(url,body)=>{
+      events.push('sent');
+      assert.equal(url,'https://model.example/v1/chat/completions');
+      assert.equal(JSON.parse(body).model,route.model);
+      return Response.json({choices:[{finish_reason:'stop',message:{role:'assistant',content:'checked'}}],
+        usage:{prompt_tokens:17,completion_tokens:3,total_tokens:20}});
+    })};
+  const value=await withModelTenant(userId,()=>withRouting({userId,selected:()=>route,choices:()=>[route],
+    limits:()=>({daily:10,monthly:30}),start:()=>events.push('reserved'),finish:r=>events.push(r.outcome)},
+    ()=>reviewTurn({provider:'openai-compatible',baseUrl:route.baseUrl,model:route.model,apiKey:'',accountBalance:1,riskPercent:1,theme:'dark'},
+      'review','synthetic example',AbortSignal.timeout(5000),()=>{},total=>assert.equal(total,20))));
+  assert.equal(value,'checked');
+  assert.deepEqual(events,['reserved','sent','completed']);
 });
