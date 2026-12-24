@@ -70,7 +70,9 @@ npm start
 
 ### 数据市场
 
-对比供应商、API 和 x402 报价。
+按供应商或数据分类筛选 API，查看端点返回内容，并对比 API 套餐与 x402 按次报价。
+
+![数据市场：供应商筛选、API 端点详情和 x402 按次报价](docs/showcase/zh-CN/data-market.png)
 
 ## 配置与存储
 

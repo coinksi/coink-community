@@ -11,8 +11,6 @@
 <p align="center"><img alt="v1.10.3" src="https://img.shields.io/badge/version-1.10.3-2aa67c?style=flat-square"> <img alt="Apache 2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue?style=flat-square"> <img alt="Node 24.14+" src="https://img.shields.io/badge/node-24.14%2B-485060?style=flat-square"></p>
 <p align="center"><a href="https://github.com/coinksi/coink-community/releases/latest">Latest release</a> · <a href="docs/history-recorder.md">History recorder</a> · <a href="API.md">Agent API</a></p>
 
-<p align="center"><img src="public/showcase/chart.jpg" alt="Market terminal"></p>
-
 ---
 
 <details>
@@ -20,6 +18,10 @@
 
 - [Installation](#installation)
 - [Workspace](#workspace)
+  - [Market terminal](#market-terminal)
+  - [Real-time news](#real-time-news)
+  - [AI research](#ai-research)
+  - [Data market](#data-market)
 - [Configuration](#configuration)
 - [Developer guide](#developer-guide)
 - [Contributors](#contributors)
@@ -48,19 +50,31 @@ The version above identifies this source tree. Open `/guide.html` on your runnin
 
 ## Workspace
 
-| [Terminal](public/showcase/chart.jpg) | [Data market](public/showcase/market.png) | [News](public/showcase/news.png) | [AI research](public/showcase/research.png) |
-|---|---|---|---|
-| Heatmaps, footprint, volume and drawings | Compare providers, API keys and x402 quotes | Three feeds and chart navigation | Follow-up questions, source inspection and session history |
+### Market terminal
 
-<details><summary>Workspace examples</summary>
+Track order flow with multi-timeframe charts, heatmaps, footprints and volume. Compare order book depth across exchanges and mark key levels with drawing tools.
 
-![Market](public/showcase/market.png)
-![News](public/showcase/news.png)
-![Research](public/showcase/research.png)
+![Market terminal with a BTC chart, trade markers and a multi-exchange order book](docs/showcase/en/terminal.png)
 
-</details>
+### Real-time news
+
+Follow multiple news feeds, filter by symbol or keyword, open the original source and jump to the corresponding point on the chart. The screenshot shows CoinK on the web.
+
+![CoinK web news workspace with the latest headlines, important news, Equation News and X Monitor](docs/showcase/en/news.png)
 
 **News updates:** CoinK Community checks 1ms and Equation News every 30 seconds while the news workspace is visible. No account or news API key is needed. For real-time push, [try CoinK on the web](https://coink.si/news) with approved beta access.
+
+### AI research
+
+Investigate market moves using news and price data, inspect the cited sources and ask follow-up questions in the same session. The screenshot shows an example in Chinese.
+
+![AI research workspace with a market analysis, source citations and session history](docs/showcase/zh-CN/ai-research.png)
+
+### Data market
+
+Browse API endpoints by provider or category, inspect available data and compare API plans with per-call x402 quotes.
+
+![Data market catalog with provider filters, endpoint details and a per-call quote](docs/showcase/en/data-market.png)
 
 ## Configuration
 
