@@ -27,9 +27,9 @@ export type McpAuthorization = {
   scopes?: readonly ApiScope[];
   extensions?:{tools:{name:string;description:string;inputSchema:{type:'object';properties:Record<string,unknown>;required:string[]}}[];call:(name:string,raw:unknown)=>Promise<unknown>};
   allow(scope: ApiScope): void | Promise<void>;
-  record?(scope: ApiScope, success: boolean): void;
+  record?(scope: ApiScope, success: boolean, result?: unknown): void;
   /** Bind execution to the verified key owner; protocol callbacks may cross async contexts. */
-  withIdentity?<T>(action: () => Promise<T>): Promise<T>;
+  withIdentity?<T>(action: () => Promise<T>, scope: ApiScope): Promise<T>;
   /** Hosted editions persist one account-scoped analysis across transports. */
   runAnalysis?(input: unknown): Promise<unknown>;
 };
@@ -67,8 +67,8 @@ export function createResearchMcp(service: ResearchService, permission: McpAutho
         service.assertAvailable(tool.kind);
         await permission.allow(tool.scope); allowed = true;
         const execute = () => service.run(tool.kind, parsed, signal);
-        const result = validateResearchResponse(tool.kind, await (permission.withIdentity ? permission.withIdentity(execute) : execute()));
-        permission.record?.(tool.scope, true);
+        const result = validateResearchResponse(tool.kind, await (permission.withIdentity ? permission.withIdentity(execute, tool.scope) : execute()));
+        permission.record?.(tool.scope, true, result);
         return { content: [{ type: 'text' as const, text: JSON.stringify(result) }], structuredContent: result };
       } catch (error) {
         if (allowed) permission.record?.(tool.scope, false);
