@@ -10,9 +10,11 @@ import { getScopedItem, setScopedItem, scopedStorageKey } from '../../src/storag
 import { loadLibrary, matches, persistMarks, reconcileBookmarks, savedKey, savedStories, type Saved } from './library';
 import {useHistory} from './useHistory';
 import XMonitor from './XMonitor';
+import {NewsDesk} from './NewsDesk';
+import type {Market} from './reaction';
 const feeds: WireFeed[] = ['latest', 'important', 'equation'];
 export type NewsWindowSummary = { label: string; text: string };
-type Controls = { minimized?: boolean; toast: (message:string, kind:'success') => void; active: boolean; analyze: (s: string) => void; locate: (t: number, pair?:string) => void };
+type Controls = { minimized?: boolean; toast: (message:string, kind:'success') => void; active: boolean; analyze: (s: string) => void; locate: (t: number, pair?:string, market?:Market) => void };
 export default function Feeds17(props: Controls & { onSummary?: (summary: NewsWindowSummary) => void }) {
   const t = useText(),
     [query, search] = useState(''),
@@ -22,17 +24,20 @@ export default function Feeds17(props: Controls & { onSummary?: (summary: NewsWi
     [story, openStory] = useState(''),
     [version, retry] = useState(0),
     [tab, choose] = useState(0),
-    [single, one] = useState(false);
+    [single, one] = useState(false),
+    [desk, setDesk] = useState(() => { try { return getScopedItem('news.view') !== 'feeds'; } catch { return true; } });
+  const view = (next: boolean) => { setDesk(next); try { setScopedItem('news.view', next ? 'desk' : 'feeds'); } catch { /* storage restricted */ } };
   const names = [t('实时快讯', 'Latest'), t('重要快讯', 'Important'), t('方程式新闻', 'Equation News'), t('推特监控', 'X Monitor')];
   const [briefs, setBriefs] = useState<Partial<Record<WireFeed | 'x', string>>>({});
   const reportLatest = useCallback((feed: WireFeed | 'x', text: string) => {
     setBriefs(old => (old[feed] ?? '') === text ? old : { ...old, [feed]: text });
   }, []);
+  const [deskText, setDeskText] = useState('');
   const reportX = useCallback((text: string) => reportLatest('x', text), [reportLatest]);
   const selected: WireFeed | 'x' = tab === feeds.length ? 'x' : feeds[tab];
   const selectedLabel = names[tab], selectedText = briefs[selected] ?? '';
   const onSummary = props.onSummary;
-  useEffect(() => { onSummary?.({ label: selectedLabel, text: selectedText }); }, [onSummary, selectedLabel, selectedText]);
+  useEffect(() => { onSummary?.(desk ? { label: t('要点', 'Key news'), text: deskText } : { label: selectedLabel, text: selectedText }); }, [onSummary, selectedLabel, selectedText, desk, deskText]);
   const trigger = useRef<HTMLButtonElement | null>(null);
   const reader = useRef<HTMLDivElement>(null);
   const back = useCallback(() => {
@@ -97,6 +102,8 @@ export default function Feeds17(props: Controls & { onSummary?: (summary: NewsWi
   return (
     <div className={'n17' + (single ? ' single' : '')} data-reading={!!story}>
       <div className="line17">
+        <button className="desk18-view" aria-pressed={desk} onClick={() => view(true)}>{t('要点', 'Key news')}</button>
+        <button className="desk18-view" aria-pressed={!desk} onClick={() => view(false)}>{t('分栏快讯', 'Feeds')}</button>
         <input
           type="search"
           maxLength={80}
@@ -106,28 +113,30 @@ export default function Feeds17(props: Controls & { onSummary?: (summary: NewsWi
           value={query}
           onChange={(e) => search(e.target.value)}
         />
-        <button aria-pressed={only} onClick={() => filter(!only)}>
+        {!desk && <button aria-pressed={only} onClick={() => filter(!only)}>
           <Bookmark size={14} />
           {t('收藏', 'Saved')}
-        </button>
-        <button className="d17-wide" onClick={() => one(!single)}>
+        </button>}
+        {!desk && <button className="d17-wide" onClick={() => one(!single)}>
           {single ? t('多列', 'Multi-column') : t('单列', 'Single column')}
-        </button>
+        </button>}
         {storageError && <small role="alert">{t('无法保存，请检查浏览器存储空间','Could not save. Check browser storage.')}</small>}
       </div>
-      <div className="line17 n17tabs">
+      {desk && <div className="desk18-host" inert={!!story}><NewsDesk onLatest={setDeskText} active={props.active && (props.minimized || !story)} query={query} analyze={props.analyze} locate={props.locate}
+        readStory={(key, button) => { trigger.current = button; openStory(key); mark(key); }}/></div>}
+      <div className="line17 n17tabs" hidden={desk}>
         {names.map((n, i) => (
           <button key={n} aria-pressed={tab === i} onClick={() => choose(i)}>
             {n}
           </button>
         ))}
       </div>
-      <div className="n17grid" inert={!!story}>
+      <div className="n17grid" hidden={desk} inert={!!story}>
         {feeds.map((id, i) => (
           <Column
             key={id}
             {...props}
-            active={props.active && (props.minimized ? selected === id : !story)}
+            active={props.active && !desk && (props.minimized ? selected === id : !story)}
             onLatest={reportLatest}
             readStory={(key, button) => {
               trigger.current = button;
@@ -140,7 +149,7 @@ export default function Feeds17(props: Controls & { onSummary?: (summary: NewsWi
           />
         ))}
         <XMonitor
-          active={props.active && (props.minimized ? selected === 'x' : !story)}
+          active={props.active && !desk && (props.minimized ? selected === 'x' : !story)}
           onLatest={reportX}
           visible={tab === feeds.length}
           label={names[feeds.length]}
