@@ -1,5 +1,13 @@
 # CoinK Community
 
+## 1.10.4 · 2026-12-25
+
+- Choose Quick (12 steps, 40 tool calls), Standard (24, 80), or Deep (60, 200) for local research. Continue saved conversations with your configured model and consult annual World Bank indicators.
+- Connect an external Agent through an optional browser-approved, read-only MCP or HTTP connector. See [setup instructions](packages/mcp/README.md).
+- Review key headlines from the last 24 hours, compare price changes with BTC around a report and see when coverage is partial. Extend Equation News pagination for event research.
+- Use the actual Bitget contract interval for funding comparisons, backfill historical capital flows and add SoSoValue API plans to the data market.
+- Reduce idle polling and repeated order history scans. Improve mobile chart controls and bundle a Chinese fallback font.
+
 ## 1.10.3 · 2026-12-22
 
 - Switch between Obsidian and Paper and use stacked notifications for workspace feedback.

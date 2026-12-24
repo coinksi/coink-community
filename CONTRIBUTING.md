@@ -24,6 +24,7 @@ Directories point to this revision. Branch names are examples, not permanent bra
 | 新闻 · News | [packages/news](packages/news/) | `feature/news-reader` · 示例 |
 | 钱包 · Wallet | [packages/wallet](packages/wallet/) | `fix/wallet-reconnect` · 示例 |
 | 外部 Agent · Agent API / MCP | [packages/agent-api](packages/agent-api/) | `feature/agent-api` · 示例 |
+| 浏览器只读连接器 · Browser MCP | [packages/mcp](packages/mcp/) | `feature/browser-mcp` · 示例 |
 | 公共组件 · UI and themes | [packages/ui](packages/ui/) | `design/theme-system` · 示例 |
 | 接口契约 · Contracts | [packages/contracts](packages/contracts/) | `refactor/contracts` · 示例 |
 | 本地存储 · Local storage | [packages/local-storage](packages/local-storage/) | `feature/local-storage` · 示例 |
@@ -51,9 +52,9 @@ AI 分析 / Research: http://127.0.0.1:5173/ai · 首次启动会构建图表 / 
 
 ## 新任务 · New work
 
-唯一长期分支为 `main`。若 [v1.9 架构 PR #1](https://github.com/coinksi/coink-community/pull/1) 尚未合入，新目录的开发和 PR 暂以 `refactor/community-core` 为基线，将下方 `origin/main` 换为 `origin/refactor/community-core`。架构合入后同步最新主线，再核对 PR 差异。
+唯一长期分支为 `main`。从最新的 `origin/main` 创建任务分支，向 `main` 提交 PR。
 
-Use `main` unless the architecture PR is still open. In that case, branch from and target `refactor/community-core` for changes to the new layout. From a local clone, adapt the example to your task and claim the actual files before editing:
+Branch from the latest `origin/main` and target `main`. From a local clone, adapt the example to your task and claim the actual files before editing:
 
 ```sh
 git fetch origin
