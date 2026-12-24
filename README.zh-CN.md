@@ -11,8 +11,6 @@
 <p align="center">v1.10.3 · Apache-2.0 · Node.js 24.14+</p>
 <p align="center"><a href="https://github.com/coinksi/coink-community/releases/latest">最新正式版</a> · <a href="docs/history-recorder.md">历史录制</a> · <a href="API.md">外部 Agent</a></p>
 
-<p align="center"><img src="public/showcase/chart.jpg" alt="专业看盘"></p>
-
 ---
 
 <details>
@@ -20,6 +18,10 @@
 
 - [安装](#安装)
 - [四个工作区](#四个工作区)
+  - [看盘终端](#看盘终端)
+  - [实时新闻](#实时新闻)
+  - [AI 研究](#ai-研究)
+  - [数据市场](#数据市场)
 - [配置与存储](#配置与存储)
 - [开发导航](#开发导航)
 - [贡献者](#贡献者)
@@ -46,11 +48,29 @@ npm start
 
 ## 四个工作区
 
-| [专业看盘](public/showcase/chart.jpg) | [数据市场](public/showcase/market.png) | [新闻资讯](public/showcase/news.png) | [AI 研究](public/showcase/research.png) |
-|---|---|---|---|
-| 热力图、足迹、成交量、画线 | 对比供应商、API 和 x402 报价 | 三栏快讯与行情定位 | 连续追问、证据核对、会话历史 |
+### 看盘终端
+
+用多周期 K 线、热力图和成交足迹观察订单流，对比多交易所的订单簿深度，并在行情图上定位新闻事件。
+
+![看盘终端：K 线、跨交易所订单簿和新闻浮窗](docs/showcase/zh-CN/terminal.png)
+
+### 实时新闻
+
+汇集多源快讯，按币种或关键词筛选，查看原文并跳转到对应行情。下图为网页版界面。
+
+![网页版新闻：多栏快讯、重要新闻和社交动态](docs/showcase/zh-CN/news.png)
 
 **新闻更新方式：** 社区版打开新闻页面后，每 30 秒轮询 1ms 和方程式新闻，无需注册或配置新闻 API Key。想在快讯发布时实时接收推送？[前往 CoinK 官网体验](https://coink.si/news)，内测审核通过后即可使用。
+
+### AI 研究
+
+结合新闻和行情分析市场异动，查看调查过程与引用来源，并在同一会话中继续追问。
+
+![AI 研究：市场异动分析、引用来源和研究记录](docs/showcase/zh-CN/ai-research.png)
+
+### 数据市场
+
+对比供应商、API 和 x402 报价。
 
 ## 配置与存储
 
