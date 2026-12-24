@@ -40,6 +40,7 @@ const toolTitles: Record<string, string> = {
   get_venues: '跨所覆盖',
   get_news: '新闻',
   get_macro: '世界银行年度指标',
+  get_bitcoin_blocks: '比特币区块与交易笔数',
   compute_quant: '样本外回测与重采样',
   get_article: '报道详情',
   get_trades: '主动成交',
