@@ -181,3 +181,23 @@ test('structured model requests use the selected transport inside the original a
   assert.equal(value,'checked');
   assert.deepEqual(events,['reserved','sent','completed']);
 });
+
+test('a structured worker uses one supplied permit and reports the exact UTF-8 size',async()=>{
+  const userId=randomUUID(),events:string[]=[];
+  const route:ModelRoute={id:'default',model:'synthetic',baseUrl:'https://model.example/v1',personal:false,key:()=>'',
+    transport:async(signal,execute,size)=>{
+      assert.equal(size?.protocol,'chat-completions');
+      return execute(async(_url,body)=>{
+        assert.equal(size?.inputBytes,Buffer.byteLength(body));
+        assert.equal(size?.maxOutputTokens,JSON.parse(body).max_tokens);
+        events.push('sent');
+        return Response.json({choices:[{finish_reason:'stop',message:{role:'assistant',content:'checked'}}],
+          usage:{prompt_tokens:15,completion_tokens:3,total_tokens:18}});
+      },{signal,receipt:{id:randomUUID()},finish(outcome,usage){events.push(outcome);assert.equal(usage?.totalTokens,18)}});
+    }};
+  await withModelTenant(userId,()=>withRouting({userId,selected:()=>route,choices:()=>[route],
+    limits:()=>({daily:10,monthly:30}),start:()=>assert.fail('duplicate admission'),finish:()=>assert.fail('duplicate receipt')},
+    ()=>reviewTurn({provider:'openai-compatible',baseUrl:route.baseUrl,model:route.model,apiKey:'',accountBalance:1,riskPercent:1,theme:'dark'},
+      'review','中文',AbortSignal.timeout(5000),()=>{},total=>assert.equal(total,18))));
+  assert.deepEqual(events,['sent','completed']);
+});

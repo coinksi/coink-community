@@ -101,6 +101,9 @@ export function modelTokenUsage(payload: unknown, protocol: 'responses' | 'chat-
 }
 const cacheWrites=new WeakMap<ModelTokenUsage,number>();
 const cacheHits=new WeakMap<ModelTokenUsage,number>();
+export function modelCacheUsage(usage:ModelTokenUsage){
+  return {cached:cacheHits.get(usage),written:cacheWrites.get(usage)};
+}
 const emptyCounter = (now: number): Counter => ({ day: new Date(now).toISOString().slice(0,10), month: new Date(now).toISOString().slice(0,7), dailyCalls:0,monthlyCalls:0,dailyOutputTokens:0,monthlyOutputTokens:0 });
 function refreshCounter(saved: Counter, at: number): Counter {
   const next=emptyCounter(at);return {...next,...(saved.month===next.month?{monthlyCalls:saved.monthlyCalls,monthlyOutputTokens:saved.monthlyOutputTokens}:{}),...(saved.day===next.day?{dailyCalls:saved.dailyCalls,dailyOutputTokens:saved.dailyOutputTokens}:{})};
