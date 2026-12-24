@@ -11,23 +11,48 @@ export const publicAccess: McpAuthorization = {
   },
 };
 
-// One independent local connector process per application. A server restart revokes the grant.
-export function localRuntime(service = createCommunityResearchService(), now = Date.now, onRevoke?:()=>Promise<void>, transport: 'http' | 'stdio' = 'http') {
+type Engine={service:ReturnType<typeof createCommunityResearchService>;revoke?:()=>Promise<void>};
+type Device={id:number;token:string;expires:number;router:express.Express;timer:ReturnType<typeof setTimeout>;stop:AbortController;close?:()=>Promise<void>};
+
+// Pairing secrets are only printed on the local terminal. Restarting discards all grants.
+export function localRuntime(service = createCommunityResearchService(), now = Date.now, onRevoke?:()=>Promise<void>, transport: 'http' | 'stdio' = 'http', createDevice?:()=>Engine) {
   const app = express();
-  const code = String(randomInt(100_000_000)).padStart(8, '0');
-  const deadline = now() + 300_000;
-  let attempts = 5;
-  let session: {token: string; expires: number} | undefined;
-  let expiry:ReturnType<typeof setTimeout>|undefined;
-  async function revoke() {
-    attempts=0;
-    session=undefined;
-    clearTimeout(expiry);
+  const devices=new Map<string,Device>();
+  let sequence=0;
+  let closed=false;
+  function challenge(){
+    return {code:String(randomInt(100_000_000)).padStart(8,'0'),deadline:now()+300_000,attempts:5};
+  }
+  let pending=challenge();
+  const code=pending.code;
+  function pair(){
+    if(closed || transport!=='http')return;
+    pending=challenge();
+    return pending.code;
+  }
+  async function disconnect(device:Device){
+    if(!devices.delete(device.token))return;
+    clearTimeout(device.timer);
+    device.stop.abort();
+    await device.close?.();
+  }
+  async function revoke(){
+    if(closed)return;
+    closed=true;
+    pending.attempts=0;
+    await Promise.allSettled(Array.from(devices.values(),disconnect));
     await onRevoke?.();
+  }
+  function list(){return Array.from(devices.values(),({id,expires})=>({id,expires}));}
+  async function remove(id:number){
+    const device=Array.from(devices.values()).find(item=>item.id===id);
+    if(device)await disconnect(device);
+    return !!device;
   }
   const permission: McpAuthorization = {
     ...publicAccess,
     allow(scope) {
+      const session=transport==='stdio'?devices.values().next().value:undefined;
       if (!session || now() >= session.expires) {
         throw new RuntimeError(403, 'device_approval_required', '请在本机浏览器确认 CoinK 连接后重新请求。');
       }
@@ -64,13 +89,17 @@ export function localRuntime(service = createCommunityResearchService(), now = D
   });
   app.post('/runtime/approve', express.urlencoded({extended:false,limit:'1kb'}), (req,res) => {
     if (req.headers.origin !== 'http://' + req.headers.host) return void res.sendStatus(403);
-    if (!attempts || now() >= deadline) return void res.sendStatus(410);
-    attempts--;
-    if (req.body?.code !== code) return void res.sendStatus(403);
-    attempts = 0;
-    session = {token:randomBytes(32).toString('base64url'), expires:now()+8*3600_000};
-    expiry=setTimeout(()=>void revoke(),8*3600_000);
-    expiry.unref();
+    if (!pending.attempts || now() >= pending.deadline) return void res.sendStatus(410);
+    pending.attempts--;
+    if (req.body?.code !== pending.code) return void res.sendStatus(403);
+    pending.attempts=0;
+    const engine=createDevice?.()??{service};
+    const session:Device={id:++sequence,token:randomBytes(32).toString('base64url'),expires:now()+8*3600_000,
+      stop:new AbortController(),router:express(),close:engine.revoke,
+      timer:setTimeout(()=>void (transport==='stdio'?revoke():disconnect(session)),8*3600_000).unref()};
+    devices.set(session.token,session);
+    if(transport==='http')attachDevice(session,engine.service,()=>disconnect(session));
+    res.set('X-CoinK-Device',String(session.id));
     if (transport === 'stdio') {
       res.type('html').send(`<!doctype html><html lang="zh"><meta charset="utf-8"><title>CoinK MCP</title>
         <p>本机 Agent 已获只读授权。关闭连接器或点击下方按钮可撤销授权。</p>
@@ -115,16 +144,29 @@ export function localRuntime(service = createCommunityResearchService(), now = D
       await revoke();
       res.type('text').send('授权已撤销。重新连接请重启 MCP。');
     });
-    return {app,code,revoke,permission};
+    return {app,code,revoke,permission,pair,list,remove};
   }
   app.use((req,res,next) => {
-    if (!session || now() >= session.expires || req.headers.authorization !== 'Bearer ' + session.token) {
-      return void res.sendStatus(401);
-    }
-    next();
+    const auth=req.headers.authorization;
+    const session=auth?.startsWith('Bearer ')?devices.get(auth.slice(7)):undefined;
+    if(!session || now()>=session.expires)return void res.sendStatus(401);
+    session.router(req,res,next);
   });
-  app.post('/runtime/revoke', async (_req,res) => {
-    await revoke();
+  return {app,code,revoke,permission,pair,list,remove};
+}
+
+function attachDevice(session:Device,source:Engine['service'],disconnect:()=>Promise<void>){
+  const app=session.router;
+  app.disable('x-powered-by');
+  const service:Engine['service']={...source,async run(kind,raw,signal){
+    const stop=session.stop.signal;
+    stop.throwIfAborted();
+    const result=await source.run(kind,raw,signal?AbortSignal.any([signal,stop]):stop);
+    stop.throwIfAborted();
+    return result;
+  }};
+  app.post('/runtime/revoke',async(_req,res)=>{
+    await disconnect();
     res.sendStatus(204);
   });
   app.use(express.json({limit:'32kb'}));
@@ -154,5 +196,4 @@ export function localRuntime(service = createCommunityResearchService(), now = D
     else res.status(400).json({error:'invalid_request'});
   };
   app.use(handleError);
-  return {app,code,revoke,permission};
 }

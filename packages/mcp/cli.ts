@@ -1,5 +1,6 @@
 import { browserMarket } from './browser.ts';
 import { spawn } from 'node:child_process';
+import {createInterface} from 'node:readline';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { once } from 'node:events';
 import { createResearchMcp } from '../agent-api/research-mcp.ts';
@@ -23,7 +24,8 @@ async function main() {
   const port = http ? Number(process.env.COINK_CONNECTOR_PORT ?? 3198) : 0;
   if (http && (!Number.isInteger(port) || port < 1 || port > 65535)) throw Error('Invalid COINK_CONNECTOR_PORT');
   const engine = browserMarket();
-  const {app, code, revoke, permission} = localRuntime(engine.service, Date.now, engine.revoke, http ? 'http' : 'stdio');
+  const {app, code, revoke, permission,pair,list,remove} = localRuntime(engine.service, Date.now, engine.revoke,
+    http ? 'http' : 'stdio',http?browserMarket:undefined);
   const listener = app.listen(port, '127.0.0.1');
   await once(listener, 'listening');
   const address = listener.address();
@@ -34,11 +36,20 @@ async function main() {
   if (!flags.includes('--headless') && !flags.includes('--no-open')) {
     showApproval(http ? approval : approval + '#' + code);
   }
+  const commands=http?createInterface({input:process.stdin,terminal:false}):undefined;
+  commands?.on('line',async line=>{
+    const command=line.trim();
+    if(command==='pair')console.error('新设备码',pair());
+    else if(command==='list')console.error('已授权设备',list());
+    else if(/^revoke [0-9]+$/.test(command))console.error(await remove(Number(command.slice(7)))?'已撤销':'设备不存在');
+    else console.error('pair · list · revoke <设备编号>');
+  });
   let stopping = false;
   const stop = () => {
     if (stopping) return;
     stopping = true;
-    if (!http) process.stdin.pause();
+    commands?.close();
+    process.stdin.pause();
     listener.close();
     void revoke();
   };
