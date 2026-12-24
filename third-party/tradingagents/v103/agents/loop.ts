@@ -42,6 +42,8 @@ export type Caps = {
   /** Coink: stop collecting after repeated unproductive steps or the per-turn call limit. */
   stopCollecting?: () => boolean;
   toolLimit?: number;
+  /** CoinK: concurrency of adjacent parallel-safe tools only. */
+  parallelism?: number;
   /** Input and output tokens of this run, as the model reports them; none unless set. */
   tokens?: number;
   /** Tokens of the whole turn (`spentTokens` counts them); none unless set. */
@@ -349,7 +351,7 @@ export async function runAgent(
         role: "assistant",
         parts: result.parts,
       });
-      const { results, ends } = await runCalls(result.calls, new Set(spec.tools), work, deps, step, final, remainingCalls);
+      const { results, ends } = await runCalls(result.calls, new Set(spec.tools), work, deps, step, final, remainingCalls, spec.caps.parallelism);
       remainingCalls = Math.max(0,remainingCalls-result.calls.length);
       messages.push({ role: "tool", results });
       if (deps.signal.aborted) return end("cancelled", "");
@@ -540,6 +542,7 @@ async function runCalls(
   step: number,
   capped: boolean,
   remainingCalls: number,
+  parallelism: number = CALLS.atOnce,
 ): Promise<{ results: ToolOutcome[]; ends: string[] }> {
   const evidence = deps.evidence?.(step, signal);
   const context: ToolContext = {
@@ -623,7 +626,7 @@ async function runCalls(
         outcomes[index] = await runOne(calls[index] as ToolCall, index);
       }
     };
-    await Promise.all(Array.from({ length: Math.min(CALLS.atOnce, end - start) }, worker));
+    await Promise.all(Array.from({ length: Math.min(parallelism, end - start) }, worker));
     start = end;
   }
   return { results: outcomes, ends: ends.filter((text) => text !== undefined) };

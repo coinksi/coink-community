@@ -6,6 +6,7 @@ import type { StudyFocus } from '../../shared/market-study';
 import Markdown from './Markdown';
 import { getLanguage } from '../language';
 import './AgentAnswer.css';
+import {SaveResearch} from './ResearchArchive';
 export function AgentAnswer({
   agent: a,
   content,
@@ -123,6 +124,7 @@ export function AgentAnswer({
           </details>
         ))}
       </details>
+      <SaveResearch key={a.requestId} agent={a} content={content}/>
       {onSelect && a.evidence.length > 0 && (
         <div className="agent-next">
           <button type="button" onClick={() => onSelect(false)}>

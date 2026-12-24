@@ -56,6 +56,7 @@ import { analysisIntent, declinesChartAnnotations, drawingFocusedRequest, reques
 import { chartSelectionMarkdown, drawingReportMarkdown, userPriceReportMarkdown } from './chart-report.ts';
 import { drawingSourceNotices } from '../shared/drawing-provenance.ts';
 import { ChartRun, appendsStructures, chartSnapshotSchema, marketFromChart, referenceFromChart } from './chart-assistant.ts';
+import {executionBudget} from '../packages/ai-research/execution-budget.ts';
 import { attachDeepRuntimeRoutes, createLocalRuntime } from './deep-runtime.ts';
 import { attachResearchRoutes } from './research.ts';
 import { attachMemoryRoutes } from './memory.ts';
@@ -176,6 +177,8 @@ export function createApp(store = new Store(), _legacyExchangeDeps: unknown = {}
   const streams=new Map<string,ReturnType<typeof replay172>>();
   const analysisRequests = new Set<string>();
   const deployment = deploymentConfig(edition, deploymentEnvironment), publicOrigin = deployment.publicOrigin ? new URL(deployment.publicOrigin) : undefined;
+  // Hosted credentials must never activate a challenge on a local workstation.
+  const wireConfig: WireConfig = edition ? deploymentEnvironment : {};
   app.disable('x-powered-by');
   app.set('trust proxy', deployment.trustedProxies.length ? deployment.trustedProxies : false);
   app.use('/api', diagnostics.middleware);
@@ -186,7 +189,7 @@ export function createApp(store = new Store(), _legacyExchangeDeps: unknown = {}
     res.set({ 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': terminal ? 'SAMEORIGIN' : 'DENY', 'Referrer-Policy': terminal ? 'no-referrer' : 'strict-origin-when-cross-origin', 'Permissions-Policy': 'geolocation=(), camera=()' });
     if (process.env.NODE_ENV === 'production' || coinkEnv(process.env, 'COINK_RUNTIME_PRODUCTION') === '1' || process.argv.includes('--production')) {
       const localFrame = !edition && !publicOrigin && !terminal ? MAP_TUNNEL : '';
-      res.setHeader('Content-Security-Policy', map ? mapPolicy : appPageContentSecurityPolicy(terminal,!!deploymentEnvironment.COINK_TURNSTILE_SITE_KEY,localFrame));
+      res.setHeader('Content-Security-Policy', map ? mapPolicy : appPageContentSecurityPolicy(terminal,!!wireConfig.COINK_TURNSTILE_SITE_KEY,localFrame));
       if (publicOrigin) res.setHeader('Strict-Transport-Security', 'max-age=31536000');
     }
     next();
@@ -237,14 +240,15 @@ export function createApp(store = new Store(), _legacyExchangeDeps: unknown = {}
     attachResearchMcp(app, publicResearch, () => ({ allow() {} }));
   }
   if (edition?.gate) app.use('/api',edition.gate);
-  const wire = new WireService(edition ? deploymentEnvironment.COINK_1MS_API_KEY : undefined);
-  const mountEditor = mountWire(app,store.path,deploymentEnvironment,req=>edition ? edition.canEditNews?.(req)===true :
+  const wire = new WireService(wireConfig.COINK_1MS_API_KEY);
+  const mountEditor = mountWire(app,store.path,wireConfig,req=>edition ? edition.canEditNews?.(req)===true :
     !publicOrigin && !deployment.trustedProxies.length && ['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress??'') &&
     !req.get('forwarded') && !req.get('x-forwarded-for'),wire);
   const attachMarket=dataMarket(app,store.path,req=>edition?edition.canEditNews?.(req)===true:
     !publicOrigin&&!deployment.trustedProxies.length&&['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress??'')&&
     ['127.0.0.1','localhost','[::1]'].includes(req.hostname)&&!req.get('forwarded')&&!req.get('x-forwarded-for'),edition?req=>Boolean(workspaceId())&&(edition.allows?.(req,'payment')??true):undefined,edition?.allows,edition?.marketFilter,edition?.configureMarket);
   if (edition) Object.assign(app.locals, {marketAccess:attachMarket, wire, newsKey:deploymentEnvironment.COINK_1MS_API_KEY});
+  if (edition) app.locals.researchRuntimeVersion=1;
   edition?.mount(app, store);
   if (edition?.authenticate) app.use('/api', edition.authenticate);
   app.use('/api', (_req, _res, next) => { try { store.assertAvailable(); diagnostics.observe('storage', true); next(); } catch (error) { diagnostics.observe('storage', false, 'storage_unavailable'); throw error; } });
@@ -295,7 +299,8 @@ export function createApp(store = new Store(), _legacyExchangeDeps: unknown = {}
     const enabled=process.env.COINK_STUDY_ENABLED!=='0';
     res.set('Cache-Control','no-store');
     const route=enabled&&edition?chosenRoute():undefined;
-    const personal=route?{mainModel:route.model,defaultEffort:route.effort}:{};
+    const personal={...(route?{mainModel:route.model,defaultEffort:route.effort}:{}),
+      research:{stepCap:executionBudget('deep',edition?.researchSteps?.(),process.env.COINK_AGENT_STEPS).steps,team:!!edition?.researchRuntime,classifier:!!edition?.classifyResearch,quant:edition?.canCompute?.(req)===true}};
     let mainEffort=false;
     try{mainEffort=enabled&&supportsStudyEffort(edition?hostedRuntimeSettings(store.data.settings):store.data.settings);}catch{/* Hosted model paused. */}
     try{res.json({version:3,agentV4:agentEnabled(req),enabled,stream:true,mainEffort,...personal,models:enabled?studyModels():[]});}
@@ -517,7 +522,14 @@ export function createApp(store = new Store(), _legacyExchangeDeps: unknown = {}
       throw new RuntimeError(400, 'chart_snapshot_required', '请等当前图表加载后重新发送。本轮分析需要提交图表快照。');
     // Reject unusable public snapshots before starting NDJSON or recording a possibly billed request.
     if (analysisRuns.has(runKey) || analysisRequests.has(requestKey)) { res.status(409).json({ error: '该会话或请求已在处理，请勿重复发送' }); return; }
-    if (analysisRuns.size >= 8 || [...analysisRuns].filter(key => key.startsWith(store.path + ':')).length >= 2) { res.setHeader('Retry-After', '10'); res.status(429).json({ error: '当前分析任务较多，请等待已有任务完成后重试' }); return; }
+    // A remote runtime enforces the execution limit independently of queued HTTP requests.
+    const remote=!!agent && !!edition?.researchRuntime;
+    const inWorkspace=[...analysisRuns].filter(key=>key.startsWith(store.path+':')).length;
+    if (analysisRuns.size >= (remote?20:8) || inWorkspace >= (remote?1:2)) {
+      res.setHeader('Retry-After','10');
+      res.status(429).json({error:'当前分析任务较多，请等待已有任务完成后重试'});
+      return;
+    }
     const prior=agent?.resume?analysisReceipt(agent.resume):undefined,cp=prior?.checkpoint;
     const questionHash=createHash('sha256').update(originalMessage).digest('hex');
     if(agent?.resume&&(!cp||cp.restricted||cp.questionHash!==questionHash||!prior||!['failed','interrupted'].includes(prior.status)||cp.at<Date.now()-86400000||cp.market!==agent.market||cp.tf!==agent.tf||cp.session!==input.sessionId||!agent.freeOnly||agent.receipt||agent.reuse||agent.compare))throw new RuntimeError(409,'checkpoint_changed','请核对原会话和市场 / Check session and market');
@@ -537,6 +549,7 @@ export function createApp(store = new Store(), _legacyExchangeDeps: unknown = {}
     const studyRevision=store.data.settings.revision;
     const checkResearch=()=>{
       signal.throwIfAborted();assertRequestAccess();
+      if (remote && !agentEnabled(req)) throw new RuntimeError(403,'agent_paused','托管研究授权已失效');
       if(studyRevision!==store.data.settings.revision||existingSession&&(!store.data.sessions.includes(existingSession)||existingSession.messages.length!==initialCount))throw new RuntimeError(409,'study_changed','会话或模型设置已变化 / Session or model changed');
     };
     const research=async(chart=studyChart,structures=chart?.structures):Promise<MarketStudy>=>{
@@ -616,8 +629,14 @@ export function createApp(store = new Store(), _legacyExchangeDeps: unknown = {}
         const session:Session=existingSession??{id:sessionId,title:newSessionTitle(input.symbol,input.interval,'CoinK AI',originalMessage),symbol:input.symbol,interval:input.interval,method:input.method,createdAt:now(),updatedAt:now(),messages:[]};
         const settings=edition?hostedRuntimeSettings(store.data.settings):{...store.data.settings};
         if(!agent.preferences.modelId)requireAnalysisModel(settings);
+        if (agent.preferences.team && !edition?.researchRuntime) throw new RuntimeError(409,'team_unavailable','多智能体当前不可用');
+        if (agent.preferences.quant && !edition?.canCompute?.(req)) throw new RuntimeError(403,'quant_unavailable','高级计算权益不可用');
+        if (agent.preferences.autoClassify && !agent.preferences.profile && !agent.receipt && !agent.resume && edition?.classifyResearch) {
+          agent.preferences.profile=await edition.classifyResearch(originalMessage,signal);
+          checkResearch();
+        }
         if(agent.receipt&&(agent.reuse||!attachMarket.receipt(agent.receipt,store.path,req)))throw new RuntimeError(409,'purchase_expired','数据解读凭证已过期 / Expired data');
-        const result=await investigate({input:agent,question:originalMessage,resume:cp?{answer:cp.answer,evidence:cp.evidence,at:cp.at}:undefined,checkpoint:items=>{point.evidence=items},session:{...session,symbol:input.symbol,interval:input.interval,method:input.method},runId,settings,signal,guard:checkResearch,wire,
+        const result=await investigate({runtime:edition?.researchRuntime,compute:agent.preferences.quant?edition?.quantCompute:undefined,input:agent,question:originalMessage,resume:cp?{answer:cp.answer,evidence:cp.evidence,at:cp.at}:undefined,checkpoint:items=>{point.evidence=items},session:{...session,symbol:input.symbol,interval:input.interval,method:input.method},runId,settings,signal,guard:checkResearch,wire,
           localReview:!edition,directory:()=>attachMarket.directory(req,store.path),querySource:(id,params,signal)=>{point.restricted=true;point.evidence=[];point.answer='';return attachMarket.research(req,store.path,id,params,signal)},stepLimit:edition?.researchSteps?.(),paid:agent.receipt?()=>attachMarket.receipt(agent.receipt!,store.path,req):undefined,
           authorizeChart:source=>{if(!existingSession?.messages.some(m=>m.agent&&m.analysis===source)){assertMemoryChart(source);assertScopedChartContext(source,scopedInstructions)}},
           send:delta=>emit('study-delta',{delta}),progress:(text,tools)=>emit('status',{stage:'study',text,tools}),
@@ -1045,7 +1064,7 @@ export function createApp(store = new Store(), _legacyExchangeDeps: unknown = {}
     if (candles.length < 2) throw new RuntimeError(503, 'backtest_sample_unavailable', '已收盘 K 线不足，暂无法进行规则检验。请稍后重试。');
     res.json({ ...backtest(candles, input.strategy, input.initialBalance, input.feePercent), symbol: input.symbol, interval: input.interval, source: market.source, isDemo: market.isDemo, updatedAt: market.updatedAt, candleCount: candles.length, period: { from: candles[0].time, to: candles.at(-1)!.time }, warning: market.isDemo ? '演示行情回测，仅用于验证工具流程，不能评估市场策略。' : market.warning });
   });
-  app.locals.deepRuntime = attachDeepRuntimeRoutes(app, store, marketSnapshot);
+  app.locals.deepRuntime = attachDeepRuntimeRoutes(app, store, marketSnapshot, edition?.automationReports);
   attachResearchRoutes(app, store, { market: marketSnapshot });
   attachMemoryCandidateRoutes(app, store);
   attachMemoryRoutes(app, store);

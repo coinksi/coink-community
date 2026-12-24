@@ -3,6 +3,7 @@ import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { CallToolRequestSchema, ErrorCode, ListToolsRequestSchema, McpError, type Tool } from '@modelcontextprotocol/sdk/types.js';
 import { ResearchRequestError, RuntimeError } from '../../server/runtime-error.ts';
+export { RuntimeError };
 import { analysisBody, derivativeQuery, evidenceQuery, researchInput, researchQuery, validateResearchResponse, type ApiScope, type ResearchService } from '../../server/research-api.ts';
 import { researchResponseSchemas } from '../../shared/research-response.ts';
 import { z } from 'zod';
@@ -22,6 +23,8 @@ const definitions: Tool[] = tools.map(tool => ({
 }));
 
 export type McpAuthorization = {
+  /** Static upper bound, applied to discovery and dispatch before quota checks. */
+  scopes?: readonly ApiScope[];
   extensions?:{tools:{name:string;description:string;inputSchema:{type:'object';properties:Record<string,unknown>;required:string[]}}[];call:(name:string,raw:unknown)=>Promise<unknown>};
   allow(scope: ApiScope): void | Promise<void>;
   record?(scope: ApiScope, success: boolean): void;
@@ -30,17 +33,19 @@ export type McpAuthorization = {
   /** Hosted editions persist one account-scoped analysis across transports. */
   runAnalysis?(input: unknown): Promise<unknown>;
 };
-export function attachResearchMcp(app: Application, service: ResearchService, authorize: (request: Request) => McpAuthorization) {
-  app.post('/api/v1/mcp', async (request, response) => {
-    const permission = authorize(request);
-    const server = new Server({ name: 'coink', version: '1.0.0' }, { capabilities: { tools: {} }, instructions: '公开加密市场研究工具。优先使用 coink_market 查询行情、coink_derivatives 查询合约、coink_evidence 检查规则证据；需要模型解释时再调用 coink_analysis，后者消耗模型额度。每个新请求独立冻结行情；网站版同编号重试取回原时刻结果。以返回的来源、时间和 snapshotId 为准，不能把不同调用说成同一快照。SMT 的 data.referenceMarket 是实际参考币快照；订单流只描述返回的有界成交样本，缺失值不可推测。绘图 points 使用 UTC 秒（几何投影端点可含小数秒）与 USDT 价格，evidenceIds 对应本次 data.evidence，结构评分不是概率。网站版 coink_analysis 必须提交 UUID requestId；同账户跨 REST/MCP 共用编号，相同编号及正文重试取回原结果不重复计量。断线后可查询 /api/v1/analysis-requests/原编号；处理中409，内容冲突409，删除或30天过期410；编号记录保留90天，此后同编号可能重新执行。失败或待确认不自动重发，新任务才换新编号。社区版没有上述持久幂等保证。只有 retryable=true 的错误可重试；限流时至少等待 error.retryAfterSeconds 秒。参数错误须修正后另行提交，不能原样重试。不会读取账户持仓、下单或操作钱包。' });
+export function readOnlyWebTools(){
+  return definitions.filter(tool=>tool.name!=='coink_analysis').map(({name,description,inputSchema})=>({name,description,inputSchema}));
+}
+export function createResearchMcp(service: ResearchService, permission: McpAuthorization) {
+    const visible = (scope: ApiScope) => !permission.scopes || permission.scopes.includes(scope);
+    const server = new Server({ name: 'coink', version: '1.0.0' }, { capabilities: { tools: {} }, instructions: !visible('analysis:run') ? '仅查询授权范围内的公开市场行情和结构证据。按返回来源、时间和样本覆盖解读。' : '公开加密市场研究工具。优先使用 coink_market 查询行情、coink_derivatives 查询合约、coink_evidence 检查规则证据；需要模型解释时再调用 coink_analysis，后者消耗模型额度。每个新请求独立冻结行情；网站版同编号重试取回原时刻结果。以返回的来源、时间和 snapshotId 为准，不能把不同调用说成同一快照。SMT 的 data.referenceMarket 是实际参考币快照；订单流只描述返回的有界成交样本，缺失值不可推测。绘图 points 使用 UTC 秒（几何投影端点可含小数秒）与 USDT 价格，evidenceIds 对应本次 data.evidence，结构评分不是概率。网站版 coink_analysis 必须提交 UUID requestId；同账户跨 REST/MCP 共用编号，相同编号及正文重试取回原结果不重复计量。断线后可查询 /api/v1/analysis-requests/原编号；处理中409，内容冲突409，删除或30天过期410；编号记录保留90天，此后同编号可能重新执行。失败或待确认不自动重发，新任务才换新编号。社区版没有上述持久幂等保证。只有 retryable=true 的错误可重试；限流时至少等待 error.retryAfterSeconds 秒。参数错误须修正后另行提交，不能原样重试。不会读取账户持仓、下单或操作钱包。' });
     server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: [...(permission.extensions?.tools??[]),...definitions.map((tool, i) => {
       let description = tool.description;
       try { service.assertAvailable(tools[i].kind); }
       catch { description = '服务器行情已停用。网站版已有分析结果可用原请求编号查询。'; }
       const replay = permission.runAnalysis && tool.name === 'coink_analysis';
       return { ...tool, description, ...(replay ? { inputSchema: { ...tool.inputSchema, required: [...new Set([...(tool.inputSchema.required ?? []), 'requestId'])] } } : {}) };
-    })] }));
+    }).filter((_, i) => visible(tools[i].scope))] }));
     // Validate inside the public SDK handler so argument failures keep the same
     // machine-readable contract as execution failures, before quota consumption.
     server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
@@ -48,7 +53,7 @@ export function attachResearchMcp(app: Application, service: ResearchService, au
       if(!tool&&permission.extensions?.tools.some(x=>x.name===request.params.name)){
         try{const v=await permission.extensions.call(request.params.name,request.params.arguments??{});return {content:[{type:'text' as const,text:JSON.stringify(v)}]}}
         catch(e){return {isError:true,content:[{type:'text' as const,text:JSON.stringify({error:e instanceof RuntimeError?e.code:'invalid_request'})}]}}}
-      if (!tool) throw new McpError(ErrorCode.InvalidParams, '未知的 Coink 研究工具');
+      if (!tool || !visible(tool.scope)) throw new McpError(ErrorCode.InvalidParams, '未知的 Coink 研究工具');
       if (request.params.task) throw new McpError(ErrorCode.InvalidParams, 'Coink 不支持任务增强，请使用普通工具调用');
       let allowed = false, managed = false;
       const signal=AbortSignal.any([extra.signal,AbortSignal.timeout(180000)]);
@@ -81,6 +86,12 @@ export function attachResearchMcp(app: Application, service: ResearchService, au
         return { isError: true, content: [{ type: 'text' as const, text: JSON.stringify({error:{code,message,status,retryable,...(error instanceof ResearchRequestError?{requestId:error.requestId,requestStatus:error.requestStatus}:{}),...(error instanceof RuntimeError && error.retryAfterSeconds !== undefined ? {retryAfterSeconds:error.retryAfterSeconds} : {})}}) }] };
       }
     });
+    return server;
+}
+
+export function attachResearchMcp(app: Application, service: ResearchService, authorize: (request: Request) => McpAuthorization) {
+  app.post('/api/v1/mcp', async (request, response) => {
+    const server = createResearchMcp(service, authorize(request));
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     response.once('close', () => { void transport.close(); void server.close(); });
     await server.connect(transport);

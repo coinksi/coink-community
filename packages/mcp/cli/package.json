@@ -1,0 +1,23 @@
+{
+  "name": "@coink/mcp",
+  "version": "0.1.0",
+  "description": "CoinK local public market research connector",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=24.14.0"
+  },
+  "bin": {
+    "coink-mcp": "dist/cli.cjs"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "node ../build.mjs",
+    "prepack": "npm run build"
+  },
+  "dependencies": {
+    "playwright-core": "1.66.1"
+  }
+}

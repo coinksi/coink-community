@@ -91,7 +91,9 @@ export type Analysis = {memoryLineage?:import('../shared/memory-scope').MemoryLi
 export type Message = {id:string;role:string;content:string;createdAt:number;analysis?:Analysis;agent?:import('../shared/agent.ts').AgentRecord; study?:import('../shared/market-study').MarketStudy;review?:import('../shared/desk-review').DeskReview;teaching?:import('../shared/analysis-request').TeachingResult;attachment?:import('../shared/attachment').AnalysisAttachment};
 import {agentRecord,agentChallenge,type AgentChallenge} from '../shared/agent';
 import {challenge,type Challenge} from '../shared/study-inspection';
-import {validStudy,studyDelta,studyRunMs,type StudyDelta} from '../shared/market-study';
+import {validStudy,studyDelta,studyRunMs,researchProfile,type StudyDelta} from '../shared/market-study';
+import {automaticCopies,saveCopy} from '../packages/local-storage/research-archive';
+import {researchBudgets} from '../packages/ai-research/execution-budget';
 import {validDeskReview} from '../shared/desk-review';
 export type AnalysisEvent = { tools?:{label:string;source:string;ms:number;state:string;params?:string;result?:string;at?:number;reused?:boolean}[]; agentRead?:AgentChallenge; challenge?:Challenge; teaching?: import('../shared/analysis-request').TeachingResult; type: 'status' | 'chart' | 'result' | 'error' | 'heartbeat' | 'study-delta' | 'study-read' | 'agent-read'; delta?:StudyDelta; requestId: string; stage?: string; text?: string; chart?: import('../shared/chart').ChartState; sessionId?: string; message?: Message; analysis?: Analysis; error?: string; diagnosticId?: string; recovered?: boolean };
 const isRecord = (value: unknown): value is Record<string, any> => Boolean(value && typeof value === 'object' && !Array.isArray(value));
@@ -195,11 +197,24 @@ export async function analyzeEvents(body: unknown, signal: AbortSignal, receive:
   signal.throwIfAborted();
   const deadline = new AbortController();
   const transportSignal = AbortSignal.any([signal, deadline.signal]);
-  const timer = setTimeout(() => deadline.abort(new AnalysisDeliveryError(true)), isRecord(body)&&(body.agent||body.study?.stream)?studyRunMs+60000:120000);
+  let timeoutMs = isRecord(body) && body.study?.stream ? studyRunMs + 60_000 : 120_000;
+  if (isRecord(body) && body.agent) {
+    const profile = researchProfile.safeParse(body.agent.preferences?.profile);
+    timeoutMs = researchBudgets[profile.success ? profile.data : 'standard'].timeMs + 60_000;
+  }
+  const timer = setTimeout(() => deadline.abort(new AnalysisDeliveryError(true)), timeoutMs);
   let canRecover = true,sequence=0;
+  const deliver=(event:AnalysisEvent)=>{
+    if (event.type==='result' && event.message?.agent) {
+      try {
+        if (automaticCopies()) void saveCopy(event.message.agent,event.message.content).catch(()=>{});
+      } catch { /* Local storage can be blocked by browser policy. */ }
+    }
+    receive(event);
+  };
   const decode=(data:unknown)=>{requireCurrentScope(version);transportSignal.throwIfAborted();const event=readAnalysisEvent(data,body);
     if(isRecord(data)&&Number.isSafeInteger(data.seq)){if(data.seq<=sequence)return;sequence=data.seq}
-    if(event.type==='error'){canRecover=false;throw new Error(withDiagnostic(event.error||'分析未完成',event))}receive(event);return event};
+    if(event.type==='error'){canRecover=false;throw new Error(withDiagnostic(event.error||'分析未完成',event))}deliver(event);return event};
   try {
     const response = await fetch('/api/analyze', { method: 'POST', signal: transportSignal, headers: requestHeaders(), body: JSON.stringify(body) });
     requireCurrentScope(version);
@@ -259,7 +274,7 @@ export async function analyzeEvents(body: unknown, signal: AbortSignal, receive:
         // Read the committed result only; never retry the model POST implicitly.
         const saved = await api<AnalysisEvent>('/analysis-results/' + requestId, { signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]) });
         requireCurrentScope(version); signal.throwIfAborted();
-        const result = readAnalysisEvent({ ...saved, type: 'result', recovered: true }, body); receive(result); return result;
+        const result = readAnalysisEvent({ ...saved, type: 'result', recovered: true }, body); deliver(result); return result;
       } catch { /* An unavailable lookup cannot establish whether saving finished. */ }
       requireCurrentScope(version); signal.throwIfAborted();
       throw new AnalysisDeliveryError(deadline.signal.aborted);
