@@ -12,7 +12,7 @@ export const automationJobSchema = z.object({
   id, name: text, action: z.enum(['market_report', 'strategy_check', 'reminder']), prompt: z.string(), symbol: text, interval,
   strategyId: id.optional(), schedule: z.object({ type: z.enum(['manual', 'once', 'interval', 'daily', 'weekly', 'cron']), timezone: text, value: z.string() }),
   missedPolicy: automationMissedPolicySchema.optional(),
-  reportMemoryOptions: reportMemoryOptionsSchema.optional(), reportMemoryConfirmedAt: time.optional(),
+  reportMemoryOptions: reportMemoryOptionsSchema.optional(), reportMemoryConfirmedAt: time.optional(), hostedConfirmedAt: time.optional(),
   enabled: z.boolean(), revision: z.number().int().positive().max(Number.MAX_SAFE_INTEGER - 1), nextRunAt: time.nullable(), lastRunAt: time.nullable(), createdAt: time, updatedAt: time,
 });
 export const automationRunSchema = z.object({
@@ -34,7 +34,7 @@ const unique = (rows: { id: string }[]) => new Set(rows.map(row => row.id)).size
 const responseError = () => new Error('任务响应不完整或与原请求不一致，原请求已保留，请核对原结果。');
 
 export function readAutomationList(value: unknown) {
-  const parsed = z.object({ jobs: z.array(automationJobSchema), runs: z.array(automationRunSchema), runtime: z.object({ running: z.boolean(), notice: z.string().optional() }) }).safeParse(value);
+  const parsed = z.object({ jobs: z.array(automationJobSchema), runs: z.array(automationRunSchema), runtime: z.object({ running: z.boolean(), reportEnabled: z.boolean().optional(), notice: z.string().optional() }) }).safeParse(value);
   if (!parsed.success || !unique(parsed.data.jobs) || !unique(parsed.data.runs) || parsed.data.runs.filter(run => run.status !== 'running').length > 100) throw new Error('任务或执行历史列表响应不完整，请刷新重试。');
   return parsed.data;
 }

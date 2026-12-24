@@ -10,7 +10,7 @@
 <p align="center">在本机运行的毫秒级市场终端与 AI 研究工作区。</p>
 
 <p align="center"><a href="https://coink.si">官网</a> · <a href="http://127.0.0.1:5173/guide.html">使用指南</a> · <a href="#快速开始">快速开始</a> · <a href="../../issues">问题反馈</a> · <a href="CONTRIBUTING.md#modules">模块与分支</a> · <a href="CONTRIBUTING.md">贡献</a> · <a href="README.md">English</a></p>
-<p align="center">v1.10.3 · Apache-2.0 · Node.js 24.14+</p>
+<p align="center">v1.10.4 · Apache-2.0 · Node.js 24.14+</p>
 <p align="center"><a href="https://github.com/coinksi/coink-community/releases/latest">最新正式版</a> · <a href="docs/history-recorder.md">历史录制</a> · <a href="API.md">外部 Agent</a></p>
 
 ---
@@ -52,6 +52,8 @@
 ### AI 研究
 
 结合新闻和行情分析市场异动，查看调查过程与引用来源，并在同一会话中继续追问。
+
+配置自己的模型后，可以选择快速、标准或深度研究。外部 Agent 也可通过[可选的只读 MCP 连接器](packages/mcp/README.md)，在浏览器授权后读取公开行情。
 
 ![AI 研究：市场异动分析、引用来源和研究记录](docs/showcase/zh-CN/ai-research.png)
 

@@ -35,6 +35,11 @@ for(const dir of ['terminal','news','data-market','wallet','ai-research','market
  const base='packages/'+dir+'/';
  for(const target of Object.values(JSON.parse(read(base+'package.json')).exports))assert(existsSync(base+target));
 }
+// Keep the optional browser dependency outside the terminal's workspace install.
+assert(!existsSync('packages/mcp/package.json'));
+for (const file of ['cli/package.json','cli/package-lock.json','cli.ts','build.mjs','browser.ts','runtime.ts']) {
+  assert(files.includes('packages/mcp/'+file), 'Missing connector file: '+file);
+}
 console.log('Verified '+files.length+' tracked files and workspace contracts');
 import './check-boundaries.mjs';
 import './check-market-rules.mjs';

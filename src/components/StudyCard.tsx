@@ -1,5 +1,7 @@
 import {QuoteInvitation} from './QuoteInvitation';
-import {useLayoutEffect,useMemo,useRef,useState} from 'react';
+import {useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
+import {researchProfile} from '../../shared/market-study';
+import {researchBudgets} from '../../packages/ai-research/execution-budget';
 import {ChevronDown,Crosshair,ExternalLink,Settings2,ScanLine,ChartNoAxesCombined,PenLine,Bookmark,MessagesSquare,GitCompareArrows} from 'lucide-react';
 import {agentTurnLimit,factGroups,researchFocus,studyEffort,toolLabels,type StudyEffort,type StudyPreferences,type Fact,type MarketStudy,type StudyFocus} from '../../shared/market-study';
 import {roleNames} from '../../shared/desk-review';
@@ -10,11 +12,12 @@ import {archiveCredit,archiveLink,levelKinds,tapeKinds} from '../../shared/study
 import {levelStatus} from '../../shared/archive-facts';
 import {tradeQuality} from '../../shared/study-quality';
 import {useText} from '../language';
-import {send} from '../api';
+import {api,send} from '../api';
 import {StudyAnswer,StudyStream,type StudyTrace} from './StudyStream';
 import {StudyDocument} from './StudyDocument';
 import {StudyValue} from './StudyValue';
 import './StudyCard.css';
+import {ResearchArchive} from './ResearchArchive';
 
 export type StudyChoice={id:string;origin:string;model:string;available:boolean;effort?:boolean};
 const effortLabels={off:['关闭','Off'],low:['低','Low'],high:['高','High'],max:['最高','Max']} as const;
@@ -35,6 +38,15 @@ export function StudyControls(p:{compact?:boolean;busy:boolean;unavailable:boole
   drawing:boolean;onDraw:()=>void;defaultEffort?:StudyEffort;mainLabel:string;mainEffort:boolean;canStream:boolean;preferences:StudyPreferences;onPreferences:(r:StudyPreferences)=>void;
   picking:boolean;pick:()=>void;clear:()=>void;selection?:string;check:(metric?:import('../../shared/market-study').StudyRequest['verify'])=>void;handleViews:boolean;onViews:()=>void}){
   const t=useText();const [expanded,toggle]=useState(false);
+  const [available,setAvailable]=useState<{stepCap?:number;team:boolean;classifier:boolean;quant:boolean}>();
+  useEffect(()=>{
+    if (!expanded || !p.canStream) return;
+    const stop=new AbortController();
+    api('/study/models',{signal:stop.signal}).then(data=>{
+      if(!stop.signal.aborted) setAvailable(data.agentV4?data.research:undefined);
+    }).catch(()=>{if(!stop.signal.aborted)setAvailable(undefined)});
+    return ()=>stop.abort();
+  },[expanded,p.canStream]);
   const [verify,metric]=useState<import('../../shared/market-study').StudyRequest['verify']>();
   const {modelId,effort=p.defaultEffort??'off'}=p.preferences;
   const selected=modelId?p.choices.find(m=>m.id===modelId):undefined;
@@ -96,8 +108,29 @@ export function StudyControls(p:{compact?:boolean;busy:boolean;unavailable:boole
         {useEffort&&<label>{t('DeepSeek 思考强度','DeepSeek effort')}<select value={effort} disabled={p.busy} onChange={e=>p.onPreferences({...p.preferences,effort:studyEffort.parse(e.target.value)})}>
           {studyEffort.options.map(v=><option key={v} value={v}>{label(v)}</option>)}
         </select></label>}
-        <small>{t(`单模型调查 · 最多 ${agentTurnLimit} 次调用`,`Single model · up to ${agentTurnLimit} calls`)}</small>
-      {!p.compact&&<small>{t('多智能体 · 待开发','Multi-agent · Planned')}</small>}
+        <ResearchArchive/>
+        {available && <label>{t('Agent 调查预算','Agent budget')}
+          <select value={p.preferences.profile ?? (p.preferences.autoClassify && available.classifier?'auto':'standard')} disabled={p.busy}
+            onChange={e=>p.onPreferences({...p.preferences,autoClassify:e.target.value==='auto',
+              profile:e.target.value==='auto'?undefined:researchProfile.parse(e.target.value)})}>
+            {available.classifier && <option value="auto">{t('自动 · 向 TypeSafe Jev 发送问题分类','Auto · send question to TypeSafe Jev')}</option>}
+            {researchProfile.options.map(profile=>{
+              const {steps:defaultSteps,toolLimit,timeMs}=researchBudgets[profile];
+              const steps=Math.min(defaultSteps,available.stepCap??defaultSteps);
+              const label={quick:t('快速','Quick'),standard:t('标准','Standard'),deep:t('深度','Deep')}[profile];
+              return <option key={profile} value={profile}>{label} · {steps} {t('步','steps')} · {toolLimit} {t('次工具','tools')} · {timeMs/60000} {t('分钟','min')}</option>;
+            })}
+          </select>
+        </label>}
+        {available?.team && <label><input type="checkbox" disabled={p.busy} checked={!!p.preferences.team}
+          onChange={e=>p.onPreferences({...p.preferences,team:e.target.checked})}/>
+          {t('多智能体复核 · 共用预算，最多增加 3 次模型调用','Agent review · up to 3 more calls within the shared budget')}
+        </label>}
+        {(available?.quant || p.preferences.quant) && <label><input type="checkbox" disabled={p.busy} checked={!!p.preferences.quant}
+          onChange={e=>p.onPreferences({...p.preferences,quant:e.target.checked})}/>
+          {t('量化计算 · 允许独立环境读取当前图表最多 500 个收盘价，另计用量','Quant · send up to 500 closes to isolated compute, separately metered')}
+        </label>}
+        {available && <small>{t('实际调用受可用额度限制，另预留一次收尾。','Subject to available quota. One extra call reserved for the answer.')}</small>}
       </>}
       {(!p.compact||mode==='tools')&&<button onClick={()=>{if(p.compact)toggle(false);p.onViews()}} aria-pressed={p.handleViews}>{t('绘图与个人资料选项','Drawing & personal context')}</button>}
     </div>}

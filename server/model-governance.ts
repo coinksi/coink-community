@@ -13,6 +13,7 @@ export type ModelTokenUsage = { inputTokens: number | null; outputTokens: number
 export type ModelCallOutcome = 'started' | 'completed' | 'http-error' | 'invalid-response' | 'cancelled-unknown' | 'timeout-unknown' | 'network-unknown';
 import {activeStudyRole,studyRates} from './study-models.ts';
 import {studyRunMs} from '../shared/market-study.ts';
+import {researchBudgets} from '../packages/ai-research/execution-budget.ts';
 export type ModelCallReceipt = {
   studyRole?:string;studyModel?:string;
   id: string; runId: string; tenant: string; operation: ModelOperation; protocol: 'responses' | 'chat-completions';
@@ -225,7 +226,7 @@ export function createModelGovernance(options: { path?: string; limits?: Partial
       const site=refreshCounter(personal?data.tenants[tenantKey('byok:aggregate')]??emptyCounter(at):data.site,at);
       return Math.max(0,Math.min(limits.dailyOutputTokens-site.dailyOutputTokens,limits.monthlyOutputTokens-site.monthlyOutputTokens,limits.tenantDailyOutputTokens-own.dailyOutputTokens,limits.tenantMonthlyOutputTokens-own.monthlyOutputTokens));
     },
-    releaseUnsent,limits,agentCallCap:options.limits?.maxRunCalls??13,
+    releaseUnsent,limits,agentCallCap:options.limits?.maxRunCalls??(researchBudgets.deep.steps+1),
     async call<T>(input:{runId:string;tenant:string;operation:ModelOperation;protocol:'responses'|'chat-completions';inputBytes:number;maxOutputTokens:number;signal?:AbortSignal;deadline?:number},action:(lease:ModelCallLease)=>Promise<T>):Promise<T>{
       const queuedAt=now();if(input.inputBytes>limits.maxInputBytes)throw new RuntimeError(413,'model_context_limit','模型请求正文超过容量上限，未截断内容或发送外部请求；请精简附件或问题。');
       const release=await acquire(input.tenant,input.signal);let receipt:ModelCallReceipt|undefined;
@@ -274,9 +275,9 @@ export const releaseUndispatchedQuota=(id:string,owner:string)=>controller().rel
 export const modelCapacitySnapshot=()=>controller().snapshot();
 export const reconcilePersonalUsage=(id:string,rows:ReadonlyArray<Record<string,unknown>>)=>controller().reconcilePersonal(id,rows);
 export const accountCapacity=(id:string,personal=false)=>controller().snapshot(personal?tenantKey('byok:'+tenantKey(id)):tenantKey(id));
-export function withModelRun<T>(operation:ModelOperation,action:()=>T,streamStudy=false,agentCalls?:number,requestId?:string):T{
+export function withModelRun<T>(operation:ModelOperation,action:()=>T,streamStudy=false,agentCalls?:number,requestId?:string,studyDuration=studyRunMs):T{
   if(runs.getStore())return action();
-  const duration=streamStudy&&operation==='analysis'?studyRunMs:controller().limits.maxRunMs;
+  const duration=streamStudy&&operation==='analysis'?studyDuration:controller().limits.maxRunMs;
   return runs.run({id:requestId??randomUUID(),operation,calls:0,agentCalls,inputBytes:0,outputTokens:0,deadline:Date.now()+duration},action);
 }
 // Keep room for the reviewers still to come. The last reviewer can use every

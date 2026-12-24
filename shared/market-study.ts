@@ -1,3 +1,4 @@
+import {researchProfiles} from '../packages/ai-research/execution-budget.ts';
 import {metrics} from './study-inspection.ts';
 import {z} from 'zod';
 import {analystRoles} from './desk-review.ts';
@@ -79,7 +80,12 @@ export const studyTextLimit=256_000;
 export const modelId=z.string().regex(/^[a-zA-Z0-9_-]{1,48}$/);
 export const studyEffort=z.enum(['off','low','high','max']);
 export type StudyEffort=z.infer<typeof studyEffort>;
-export const studyPreferences=z.object({modelId:modelId.optional(),effort:studyEffort.optional(),fallbackId:modelId.optional()}).strict()
+export const researchProfile=z.enum(researchProfiles);
+export const studyPreferences=z.object({
+  modelId:modelId.optional(), effort:studyEffort.optional(), fallbackId:modelId.optional(),
+  profile:researchProfile.optional(), autoClassify:z.boolean().optional(), team:z.boolean().optional(),
+  quant:z.boolean().optional(),
+}).strict()
   .refine(p=>!p.fallbackId||p.fallbackId!==p.modelId);
 export type StudyPreferences=z.infer<typeof studyPreferences>;
 export const assignments=z.object({chart:modelId.optional(),flow:modelId.optional(),news:modelId.optional(),challenge:modelId.optional(),lead:modelId.optional()}).strict();

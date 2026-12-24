@@ -3,7 +3,18 @@ import type { Store } from '../../server/store.ts';
 
 export interface IdentityAdapter { authenticate?: RequestHandler; gate?: RequestHandler }
 export interface StorageAdapter { startBackground?: (store: Store, startLocalWorkers: (workspaceStore: Store) => Array<() => void>) => () => void; close?: () => void }
-export interface ModelAdapter { researchSteps?: () => number }
+export type ResearchExchange = (message:unknown, signal:AbortSignal)=>Promise<unknown>;
+export type ResearchRuntime = <T>(seconds:number,signal:AbortSignal,work:(exchange:ResearchExchange,signal:AbortSignal)=>Promise<T>)=>Promise<T>;
+export type QuantInput={closes:number[];horizon:number;feeBps:number};
+export type QuantCompute=(input:QuantInput,signal:AbortSignal)=>Promise<unknown>;
+export interface ModelAdapter {
+  automationReports?: { enabled:()=>boolean; market:typeof import('../market-data/market.ts').getMarket };
+  quantCompute?: QuantCompute;
+  canCompute?: (req:Request)=>boolean;
+  researchSteps?: () => number;
+  researchRuntime?: ResearchRuntime;
+  classifyResearch?: (question:string,signal:AbortSignal)=>Promise<'quick'|'standard'>;
+}
 export interface UsageAdapter { researchStats?: (run:string,record:{duration:number;status:string;tools:readonly {name:string;state:string;reused?:boolean}[]})=>void }
 export interface DataAccessAdapter {
   configureMarket?: import('../../server/data-market.ts').ConfigureMarket;
