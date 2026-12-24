@@ -1,7 +1,7 @@
-<a href="https://apikey.fun/register?aff=A7KYEKXYYDLH"><img src="docs/sponsors/apikey-fan.png" width="600" alt="APIKEY.FAN, a CoinK sponsor"></a>
-
 > [!IMPORTANT]
 > **Sponsorship** · [Contact CoinK](https://coink.si/contact?lang=en)
+>
+> <a href="https://apikey.fun/register?aff=A7KYEKXYYDLH"><img src="docs/sponsors/apikey-fan.png" width="246" alt="APIKEY.FAN, a CoinK sponsor"></a>
 
 ---
 
