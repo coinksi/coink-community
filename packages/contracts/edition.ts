@@ -9,7 +9,7 @@ export type ResearchEndpoint = (id:string|undefined,model:string)=>string;
 export type ResearchSelection={id?:string;model:string};
 export type ResearchRuntime = <T>(seconds:number,signal:AbortSignal,
   work:(exchange:ResearchExchange,signal:AbortSignal,endpoint?:ResearchEndpoint)=>Promise<T>,selection?:ResearchSelection)=>Promise<T>;
-export type QuantInput={closes:number[];horizon:number;feeBps:number};
+export type QuantInput={closes:number[];horizon:number;feeBps:number;expression?:string};
 export type QuantCompute=(input:QuantInput,signal:AbortSignal)=>Promise<unknown>;
 export interface ModelAdapter {
   automationReports?: { enabled:()=>boolean; market:typeof import('../market-data/market.ts').getMarket };

@@ -139,9 +139,10 @@ export async function investigate(p:Investigation){
  let missing=false;
  const unavailable=(why:string)=>{missing=true;return refuse(why)};
  if (p.compute && a.preferences.quant && !pinned && !a.receipt && !p.resume) {
-   add('compute_quant','Run an isolated Python SMA20 holdout and IID bootstrap on current chart closes. Fees are one-way basis points. Report sample window, fees, limitations and out-of-sample results.',{
+   add('compute_quant','Run isolated Python SMA20, train-only window selection and IID bootstrap on closed bars. Fees are one-way basis points. Optionally generate a Python factor expression to fit next-bar return with ridge regression. Compare holdout RMSE to the training mean baseline. Report expression, sample, costs, limitations and exploratory results. Repeated holdout tuning is not independent validation.',{
+     expression:z.string().min(1).max(256).optional().describe('Arithmetic only (+ - * / parentheses), decimal numbers, lagged returns r1 r5 r20, gaps to moving averages gap5 gap20 and return volatility vol20. Example: (r5 - r20) / (vol20 + 0.0001)'),
      horizon:z.number().int().min(1).max(60),feeBps:z.number().min(0).max(1000),
-   },async ({horizon,feeBps},context)=>{
+   },async ({horizon,feeBps,expression},context)=>{
      const {data}=await frozen(context.signal,a.range);
      const interval=steps[sTF(a.tf)];
      const end=Math.min(cutoff,a.range?.to??cutoff);
@@ -150,7 +151,7 @@ export async function investigate(p:Investigation){
      if (!interval || !bars || bars.length<100 || bars.some((bar,i)=>i>0 && bar[0]-bars[i-1][0]!==interval)) {
        return unavailable('Need at least 100 consecutive closed candles with fixed duration');
      }
-     const estimate=await p.compute!({closes:bars.map(bar=>bar[4]),horizon,feeBps},context.signal);
+     const estimate=await p.compute!({closes:bars.map(bar=>bar[4]),horizon,feeBps,expression},context.signal);
      return {market:a.market,tf:a.tf,from:bars[0][0],to:bars[bars.length-1][0]+interval,estimate};
    },'compute',true);
  }
