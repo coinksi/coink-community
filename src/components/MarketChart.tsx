@@ -31,6 +31,7 @@ import IndicatorCalculationDetails from './IndicatorCalculationDetails';
 import ManualDrawingControls, { manualDrawingLabel, manualDrawingName, type ManualDrawing } from './ManualDrawingControls';
 import { type LineExtent } from '../../shared/line-geometry';
 import { chartExportPng, freezeChartExport, type ChartExportContext } from '../chart-export';
+import {ShareChart} from './ShareChart';
 import ChartLayerLegend from './ChartLayerLegend';
 import MarketAutoOverlay from './MarketAutoOverlay';
 import { autoDrawingObservation, marketAutoDrawings } from './market-auto-drawings';
@@ -1117,6 +1118,7 @@ export default function MarketChart({
         <button type="button" className="mc-icon-button mc-auto-toggle" aria-pressed={autoDrawingEnabled} title={text('显示支撑、阻力、趋势线与 FVG（仅实时已收盘 K 线）', 'Show support, resistance, trend lines, and FVGs using closed live candles')} onClick={toggleAutoDrawings}>{text('自动画线', 'Auto drawings')}</button>
         <ManualDrawingControls drawings={userDrawings} selectedId={settings.manualDrawings ? selectedManualId : undefined} open={manualPanelOpen} scope={storageKey ?? chartContext} enabled={settings.manualDrawings} quoteUnit={quoteUnit} logicalAtTime={time => timeLogical(cleanCandles, time)} onOpen={() => { setTool('cursor'); onDrawingToolChange?.('cursor'); setManualPanelOpen(value => !value); }} onSelect={selectManualDrawing} onApply={applyManualEdit} onCancel={cancelManualEdit} onDelete={deleteManualDrawing} onDirtyChange={setManualDraftDirty} undoCount={drawingStore.history.cursor} redoCount={drawingStore.history.entries.length-1-drawingStore.history.cursor} historyBlocked={manualDraftDirty || !drawingStore.writable || Boolean(start)} onHistory={navigateManualHistory} />
         <IndicatorCalculationDetails candles={cleanCandles} indicator={subIndicator} data={subData} showVolume={showVolume} quoteUnit={quoteUnit} volumeUnit={volumeUnit}/>
+        <ShareChart context={exportContext} candles={cleanCandles} revision={aiChart?.revision}/>
         <details className="mc-settings">
           <summary className="mc-icon-button" title={text('图表设置', 'Chart settings')} aria-label={text('图表设置', 'Chart settings')}><Settings2 size={15} /></summary>
           <div className="mc-settings-body">

@@ -95,3 +95,47 @@ for (const end of ['expiry','revoke','code expiry']) {
     assert.equal((await fetch(catalog,{headers})).status,401);
   });
 }
+
+test('HTTP devices have separate engines, codes, revocation and in-flight cancellation',async t=>{
+  const closed:number[]=[];
+  let count=0;
+  let ready!:()=>void;
+  const started=new Promise<void>(done=>{ready=done});
+  const runtime=localRuntime(undefined,Date.now,undefined,'http',()=>{
+    const id=++count;
+    return {revoke:async()=>{closed.push(id)},service:{...createCommunityResearchService(),async run(_kind,_raw,signal){
+      if(id===1){
+        ready();
+        await new Promise<void>(resolve=>signal!.addEventListener('abort',()=>resolve(),{once:true}));
+      }
+      return {id} as never;
+    }}};
+  });
+  const server=runtime.app.listen(0,'127.0.0.1');
+  t.after(async()=>{await runtime.revoke();server.close();server.closeAllConnections()});
+  await once(server,'listening');
+  const address=server.address();
+  assert.ok(address && typeof address!=='string');
+  const origin='http://127.0.0.1:'+address.port;
+  async function approve(code:string){
+    const response=await fetch(origin+'/runtime/approve',{method:'POST',headers:{origin},body:new URLSearchParams({code})});
+    assert.equal(response.status,200);
+    return {authorization:(await response.text()).slice('Authorization: '.length)};
+  }
+  const first=await approve(runtime.code);
+  const second=await approve(runtime.pair()!);
+  assert.notEqual(first.authorization,second.authorization);
+  assert.deepEqual(runtime.list().map(item=>item.id),[1,2]);
+  assert.doesNotMatch(JSON.stringify(runtime.list()),/token/);
+  const url=origin+'/api/v1/market';
+  const pending=fetch(url,{headers:first});
+  await started;
+  assert.equal(await runtime.remove(1),true);
+  assert.equal((await pending).ok,false);
+  assert.equal((await fetch(url,{headers:first})).status,401);
+  assert.deepEqual(await (await fetch(url,{headers:second})).json(),{id:2});
+  assert.deepEqual(closed,[1]);
+  assert.equal((await fetch(origin+'/runtime/revoke',{method:'POST',headers:second})).status,204);
+  assert.deepEqual(closed,[1,2]);
+  assert.deepEqual(runtime.list(),[]);
+});

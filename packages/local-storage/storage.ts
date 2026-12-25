@@ -43,8 +43,15 @@ export function getScopedItem(key: string) {
   return coinkStorage.getItem(scopedStorageKey(key));
 }
 
+const itemListeners = new Set<(key: string, value: string) => void>();
+export function onScopedItemSaved(listener: (key: string, value: string) => void) {
+  itemListeners.add(listener);
+  return () => { itemListeners.delete(listener); };
+}
+
 export function setScopedItem(key: string, value: string) {
   coinkStorage.setItem(scopedStorageKey(key), value);
+  for (const listener of itemListeners) listener(key, value);
 }
 
 export function removeScopedItem(key: string) {

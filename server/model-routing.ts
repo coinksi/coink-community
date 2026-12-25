@@ -1,9 +1,15 @@
 import {AsyncLocalStorage} from 'node:async_hooks';
-import type {ModelCallReceipt} from './model-governance.ts';
+import type {ModelCallLease,ModelCallReceipt} from './model-governance.ts';
 import type {StudyEffort} from '../shared/market-study.ts';
 import {RuntimeError} from './runtime-error.ts';
 
-export type ModelRoute={price?:{input:number;cached:number;output:number}|null;id:string;model:string;baseUrl:string;key:()=>string;effort?:StudyEffort;personal:boolean};
+export type ModelSend=(url:string,body:string,signal:AbortSignal)=>Promise<Response>;
+// A trusted execution worker can supply the controller's existing lease. Never
+// accept a permit from API input or create a second meter in the worker.
+export type CompletionLease=Pick<ModelCallLease,'signal'|'finish'> & {receipt:Pick<ModelCallReceipt,'id'>};
+export type CompletionSize=Pick<ModelCallReceipt,'protocol'|'inputBytes'|'maxOutputTokens'>;
+export type ModelTransport=<T>(signal:AbortSignal,execute:(send:ModelSend,lease?:CompletionLease)=>Promise<T>,size?:CompletionSize)=>Promise<T>;
+export type ModelRoute={price?:{input:number;cached:number;output:number}|null;id:string;model:string;baseUrl:string;key:()=>string;effort?:StudyEffort;personal:boolean;transport?:ModelTransport};
 export type ModelRouting={
   userId:string;
   selected:()=>ModelRoute;

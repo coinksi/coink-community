@@ -1,4 +1,12 @@
 import {z} from 'zod';
+import type {MarketStudy} from './market-study.ts';
+
+// The data reader only needs the original scope and the cutoff. The analysis,
+// evidence, question and historical messages stay with the research process.
+export function inspectionScope({requestId,snapshotId,market,observed,event,to}:InspectionScope):InspectionScope{
+  return {requestId,snapshotId,market:{base:market.base},observed,event,to};
+}
+export type InspectionScope=Pick<MarketStudy,'requestId'|'snapshotId'|'observed'|'event'|'to'> & {market:{base:string}};
 import {levelKinds,tapeKinds} from './study-archive.ts';
 export const metrics=['bands','prints','forced','sizes','whale','footprint','absorption','absorptionProfile','iceberg','book','heat','oiProfile','funding','ratio','recover','candles','coverage','oi'] as const;
 const stamp=z.number().int().positive().max(8640000000000000),num=z.number().finite().min(-1e24).max(1e24);

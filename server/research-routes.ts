@@ -38,11 +38,16 @@ export function attachSavedReportRoutes(app: Express, store: Store, deps: {
     if (receipt) { res.json({ status: receipt.status === 'running' || receipt.status === 'failed' || receipt.status === 'interrupted' ? receipt.status : 'deleted', ...(receipt.error ? { error: receipt.error } : {}) }); return; }
     res.json({status:pending.get(store.path)?.id===id?'running':'not_found'});
   });
-  app.get('/api/research/reports', (req, res) => {
+  app.get('/api/research/reports', async (req, res) => {
     const search = z.object({ query: z.string().trim().max(200).default(''), kind: z.enum(['all','multi-timeframe','review','news-signals','market-observation']).default('all'),
       from: z.string().refine(isResearchDate, '开始日期无效').default(''), to: z.string().refine(isResearchDate, '结束日期无效').default('') }).strict()
       .refine(value => !value.from || !value.to || value.from <= value.to, '开始日期不能晚于结束日期').parse(req.query);
     const all = store.data.reports;
+    if (app.locals.reportSummaries) {
+      const reports = await app.locals.reportSummaries(search);
+      res.json({ reports, limit: MAX_RESEARCH_REPORTS, allCount: all.length, search });
+      return;
+    }
     const reports: ResearchReportSummary[] = all.filter(report => (search.kind === 'all' || report.kind === search.kind)
       && inResearchDateRange(report.createdAt, search.from, search.to) && matchesResearchSearch(reportSearchSections(report), search.query))
       .sort((a,b) => b.createdAt - a.createdAt || a.id.localeCompare(b.id)).map(report => summarizeResearchReport(report, search.query));

@@ -1,5 +1,5 @@
 import { coinkEnv } from '../../shared/legacy-coink.ts';
-import { mkdirSync, readFileSync, renameSync, writeFileSync, chmodSync, rmSync } from '../../server/platform-storage.ts';
+import { mkdirSync, readFileSync, renameSync, writeFileSync, chmodSync, rmSync, replacePlatformText } from '../../server/platform-storage.ts';
 import { resolve, dirname, join, basename } from 'node:path';
 import { workspaceId } from '../../server/workspace-context.ts';
 import { createHash } from 'node:crypto';
@@ -65,6 +65,7 @@ function restore(entry: WorkspaceEntry) {
   entry.data.settings = { ...entry.latestSettings };
 }
 function writeAtomic(path: string, serialized: string) {
+  if(replacePlatformText(path,serialized))return;
   const temp = path + '.' + process.pid + '.tmp';
   try {
     mkdirSync(dirname(path), { recursive: true });
@@ -209,6 +210,15 @@ export class Store {
     this.tenantData.delete(id); this.tenantData.set(id, entry);
     this.retain(entry, true); entry.mutable ||= mutable;
     return entry;
+  }
+  // A storage adapter can invalidate an expired snapshot between requests.
+  // Never detach the live objects of a running analysis or scheduled job.
+  invalidateWorkspace(id: string) {
+    if (this.tenantData.get(id)?.active) this.busy();
+    this.tenantData.delete(id);
+  }
+  workspaceInUse(id: string) {
+    return Boolean(this.tenantData.get(id)?.active);
   }
   cacheStats() {
     return { entries: this.tenantData.size, serializedBytes: this.bytes(), maxEntries: this.maxEntries,

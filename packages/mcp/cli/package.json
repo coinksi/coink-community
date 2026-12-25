@@ -3,6 +3,8 @@
   "version": "0.1.0",
   "description": "CoinK local public market research connector",
   "license": "Apache-2.0",
+  "publishConfig": {"access":"public"},
+  "repository": {"type":"git","url":"git+https://github.com/coinksi/coink-community.git","directory":"packages/mcp/cli"},
   "type": "module",
   "engines": {
     "node": ">=24.14.0"

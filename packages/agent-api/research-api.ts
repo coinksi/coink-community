@@ -10,7 +10,7 @@ import { publicMarketSnapshotId, runPublicAnalysis } from '../../server/public-a
 import { derivativesSymbolSchema } from '../../shared/derivatives.ts';
 import { RuntimeError } from '../../server/runtime-error.ts';
 import type { MarketData, Settings } from '../../shared/types.ts';
-import { modelApiKey } from '../../server/model-config.ts';
+import { hasModelCredential } from '../../server/model-config.ts';
 import { liveSnapshotIssue } from '../../shared/market-time.ts';
 import { researchResponseSchemas } from '../../shared/research-response.ts';
 import { normalizeMethod, requestedAnalysisMethod } from '../../shared/analysis-method.ts';
@@ -84,7 +84,7 @@ export function createResearchService(marketProvider: SpotProvider = getMarket, 
   }
   return {
     assertAvailable,
-    modelConfigured() { if (marketProvider === getMarket) return false; const settings = modelSettings(); return settings.provider !== 'local' && Boolean(modelApiKey(settings) && settings.model && settings.baseUrl); },
+    modelConfigured() { if (marketProvider === getMarket) return false; const settings = modelSettings(); return settings.provider !== 'local' && Boolean(hasModelCredential(settings) && settings.model && settings.baseUrl); },
     async run(kind: ResearchKind, raw: unknown, signal?: AbortSignal) {
       const requestId = kind === 'analysis' ? analysisBody.parse(raw).requestId ?? randomUUID() : randomUUID();
       signal?.throwIfAborted();
@@ -98,7 +98,7 @@ export function createResearchService(marketProvider: SpotProvider = getMarket, 
       if (resolved.issue) throw new RuntimeError(400, 'invalid_analysis_method', resolved.issue);
       const method = resolved.method;
       const settings = kind === 'analysis' ? modelSettings() : { provider: 'local' as const, baseUrl: '', model: '', apiKey: '', accountBalance: 1, riskPercent: 1, theme: 'light' as const };
-      if (kind === 'analysis' && (settings.provider === 'local' || !modelApiKey(settings) || !settings.baseUrl || !settings.model))
+      if (kind === 'analysis' && (settings.provider === 'local' || !hasModelCredential(settings) || !settings.baseUrl || !settings.model))
         throw new RuntimeError(503, 'model_not_configured', 'AI 分析服务尚未配置。');
       const market = structuredClone(await marketProvider(input.symbol, input.interval, input.limit, { signal }));
       signal?.throwIfAborted();

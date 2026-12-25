@@ -341,7 +341,14 @@ export function createApp(store = new Store(), _legacyExchangeDeps: unknown = {}
     }finally{release();}
   });
   const analysisReceipt = (requestId: string) => {
-    const receipt = store.data.analysisRequests?.find(row => row.id === requestId);
+    let receipt = store.data.analysisRequests?.find(row => row.id === requestId);
+    if(receipt?.status==='running' && receipt.checkpoint && edition?.researchDrafts){
+      const active=streams.get(store.path+':'+requestId);
+      if(active)return {...receipt,checkpoint:active.current()};
+      if(!analysisRequests.has(store.path+':'+requestId)){
+        receipt={...receipt,checkpoint:edition.researchDrafts.recover(requestId,receipt.checkpoint)};
+      }
+    }
     if (receipt?.status === 'running' && !analysisRequests.has(store.path + ':' + requestId)) {
       return { ...receipt, status: 'interrupted' as const, error: (receipt.operation === 'chart-undo' || receipt.operation === 'chart-redo') ? '本地图形撤销/重做期间服务中断或完整结果未保存；本轮没有调用模型或行情服务。请核对保存的图形版本，未自动重复操作。' : '服务在分析期间中断或完整结果未保存，原模型请求结果未知；未自动再次调用模型。请核对分析记录与模型用量后再决定是否新建分析。' };
     }
@@ -354,7 +361,14 @@ export function createApp(store = new Store(), _legacyExchangeDeps: unknown = {}
     const receipt = analysisReceipt(requestId);
     const task=streams.get(store.path+':'+requestId);res.setHeader('Cache-Control','no-store');
     const checkpoint=receipt?.checkpoint;
-    res.json({requestId,...(task&&req.query.after!==undefined?task.read(z.coerce.number().int().nonnegative().parse(req.query.after)):{}),...(checkpoint&&checkpoint.at>Date.now()-86400000?{draft:checkpoint.answer,canResume:!checkpoint.restricted}:{}),status: receipt?.status === 'completed' ? 'deleted' : receipt?.status ?? 'not_found', ...(receipt?.error ? { error: receipt.error } : {}), ...(receipt?.operation ? {operation:receipt.operation} : {}) });
+    const waiting=task && req.query.after===undefined && receipt?.status==='running' && checkpoint && !checkpoint.restricted && agentEnabled(req)
+      ? browserRead.waiting(requestId) : [];
+    res.json({requestId,...(waiting.length?{waiting}:{}),
+      ...(task&&req.query.after!==undefined?task.read(z.coerce.number().int().nonnegative().parse(req.query.after)):{}),
+      ...(checkpoint && !checkpoint.restricted && checkpoint.at>Date.now()-86400000
+        ? {draft:checkpoint.answer,canResume:receipt.status==='failed'||receipt.status==='interrupted'} : {}),
+      status: receipt?.status === 'completed' ? 'deleted' : receipt?.status ?? 'not_found',
+      ...(receipt?.error ? {error:receipt.error}:{}), ...(receipt?.operation ? {operation:receipt.operation}:{})});
   });
   app.get('/api/analysis-results/:requestId', (req, res) => {
     const requestId = z.string().uuid().parse(req.params.requestId);
@@ -537,7 +551,18 @@ export function createApp(store = new Store(), _legacyExchangeDeps: unknown = {}
     analysisRequests.add(requestKey);
     const controller = new AbortController(), signal = controller.signal;
     const point:import('../shared/types.ts').StudyCheckpoint={questionHash,restricted:!!agent?.receipt,at:Date.now(),seq:0,market:agent?.market??'',tf:agent?.tf??'',session:input.sessionId,answer:cp?.answer??'',evidence:cp?.evidence??[]};
-    const task=agent&&edition?replay172(controller,point,()=>{assertRequestAccess();store.save()}):undefined;
+    const drafts=agent && edition?.researchDrafts;
+    const task=agent&&edition?replay172(controller,point,()=>{
+      assertRequestAccess();
+      if(!drafts)return store.save();
+      if(!point.restricted)return drafts.save(runId,point);
+      // Durably invalidate the base before granting access to a licensed source.
+      const receipt=store.data.analysisRequests?.find(row=>row.id===runId);
+      if(!receipt)throw Error('Missing research receipt');
+      receipt.checkpoint={...point};
+      store.save();
+      drafts.clear(runId);
+    }):undefined;
     if(task){streams.set(requestKey,task);const lease=app.locals.researchLease as undefined|((p:Promise<void>)=>void);if(lease){const ended=new Promise<void>(resolve=>{controller.signal.addEventListener('abort',()=>resolve(),{once:true});res.once('finish',resolve);app.locals.researchEnds.set(requestKey,resolve)});lease(ended)}}
     const disconnect = () => { if(!task&&!res.writableEnded)controller.abort() };
     res.on('close', disconnect); req.on('aborted', disconnect);
@@ -622,10 +647,12 @@ export function createApp(store = new Store(), _legacyExchangeDeps: unknown = {}
       // call. Consume the original checkpoint in the same write as its successor.
       if(agent?.resume){const original=store.data.analysisRequests?.find(r=>r.id===agent.resume);if(original)delete original.checkpoint}
       for(const old of store.data.analysisRequests??[])if(old.checkpoint&&old.checkpoint.at<Date.now()-86400000)delete old.checkpoint;
-      (store.data.analysisRequests ??= []).unshift({...(task?{checkpoint:point}:{}), id: runId, status: 'running', createdAt: now(), ...(undoing?{operation:historyAction === 'redo' ? 'chart-redo' as const : 'chart-undo' as const}:{}) });
+      (store.data.analysisRequests ??= []).unshift({...(task?{checkpoint:drafts?{...point}:point}:{}), id: runId, status: 'running', createdAt: now(), ...(undoing?{operation:historyAction === 'redo' ? 'chart-redo' as const : 'chart-undo' as const}:{}) });
       store.save();
+      if(agent?.resume)drafts?.clear(agent.resume);
       if(agent){
         checkResearch();
+        if(task && req.get('X-CoinK-Research-Files')==='1')edition?.researchEvents?.(agentStart,emit,task.draft);
         const session:Session=existingSession??{id:sessionId,title:newSessionTitle(input.symbol,input.interval,'CoinK AI',originalMessage),symbol:input.symbol,interval:input.interval,method:input.method,createdAt:now(),updatedAt:now(),messages:[]};
         const settings=edition?hostedRuntimeSettings(store.data.settings):{...store.data.settings};
         if(!agent.preferences.modelId)requireAnalysisModel(settings);
@@ -636,8 +663,8 @@ export function createApp(store = new Store(), _legacyExchangeDeps: unknown = {}
           checkResearch();
         }
         if(agent.receipt&&(agent.reuse||!attachMarket.receipt(agent.receipt,store.path,req)))throw new RuntimeError(409,'purchase_expired','数据解读凭证已过期 / Expired data');
-        const result=await investigate({runtime:edition?.researchRuntime,compute:agent.preferences.quant?edition?.quantCompute:undefined,input:agent,question:originalMessage,resume:cp?{answer:cp.answer,evidence:cp.evidence,at:cp.at}:undefined,checkpoint:items=>{point.evidence=items},session:{...session,symbol:input.symbol,interval:input.interval,method:input.method},runId,settings,signal,guard:checkResearch,wire,
-          localReview:!edition,directory:()=>attachMarket.directory(req,store.path),querySource:(id,params,signal)=>{point.restricted=true;point.evidence=[];point.answer='';return attachMarket.research(req,store.path,id,params,signal)},stepLimit:edition?.researchSteps?.(),paid:agent.receipt?()=>attachMarket.receipt(agent.receipt!,store.path,req):undefined,
+        const result=await investigate({runtime:edition?.researchRuntime,compute:agent.preferences.quant?edition?.quantCompute:undefined,input:agent,question:originalMessage,resume:cp?{answer:cp.answer,evidence:cp.evidence,at:cp.at}:undefined,checkpoint:task?.checkpoint,session:{...session,symbol:input.symbol,interval:input.interval,method:input.method},runId,settings,signal,guard:checkResearch,wire,
+          localReview:!edition,directory:()=>attachMarket.directory(req,store.path),querySource:(id,params,signal)=>{task?.restrict();return attachMarket.research(req,store.path,id,params,signal)},stepLimit:edition?.researchSteps?.(),paid:agent.receipt?()=>attachMarket.receipt(agent.receipt!,store.path,req):undefined,
           authorizeChart:source=>{if(!existingSession?.messages.some(m=>m.agent&&m.analysis===source)){assertMemoryChart(source);assertScopedChartContext(source,scopedInstructions)}},
           send:delta=>emit('study-delta',{delta}),progress:(text,tools)=>emit('status',{stage:'study',text,tools}),
           freeze:(range,stop)=>freezeRead({request:runId,market:agent.market,tf:agent.tf,observed:agent.observed!,range},input.symbol,agentStart,stop,challenge=>emit('agent-read',{challenge})),
@@ -651,6 +678,7 @@ export function createApp(store = new Store(), _legacyExchangeDeps: unknown = {}
         session.messages.push({id:randomUUID(),role:'user',content:originalMessage,createdAt:now()},message);session.updatedAt=now();
         if(!existingSession)store.data.sessions.unshift(session);
         const done=store.data.analysisRequests!.find(r=>r.id===runId)!;done.status='completed';delete done.checkpoint;if(prior)delete prior.checkpoint;store.save();
+        drafts?.clear(runId);
         emit('result',{requestId:runId,sessionId,message,analysis:message.analysis});res.end();return;
       }
       if(studyOnly){
@@ -917,8 +945,9 @@ export function createApp(store = new Store(), _legacyExchangeDeps: unknown = {}
         const receipt = store.data.analysisRequests?.find(row => row.id === runId);
         if (receipt?.status === 'running') {
           receipt.status = signal.aborted ? 'interrupted' : 'failed';
+          if(drafts)receipt.checkpoint={...point};
           receipt.error = error instanceof FreeDrawingRequestError ? error.message + ' 本轮未调用模型，未保存部分图形。' : correcting ? '本地原图纠错未完成；未调用模型或行情服务，请核对原保存结果后再决定是否重试。' : undoing ? '本地图形撤销/重做未完成；本轮没有调用模型或行情服务。请核对保存的图形版本，未自动重复操作。' : error instanceof RuntimeError && error.code === 'inconsistent_market_snapshot' ? error.message : signal.aborted ? '分析连接已停止或中断，未保存完整结果；模型可能已处理请求，未自动重试。请核对分析记录与模型用量后再决定是否新建分析。' : '本次分析未完成，未保存完整结果；模型可能已处理请求，未自动重试。请核对分析记录与模型用量后再决定是否新建分析。';
-          try { store.save(); } catch (saveError) { error = saveError; }
+          try { store.save(); drafts?.clear(runId); } catch (saveError) { error = saveError; }
         }
       }
       if (!signal.aborted && !res.destroyed) {

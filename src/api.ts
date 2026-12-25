@@ -93,6 +93,7 @@ import {agentRecord,agentChallenge,type AgentChallenge} from '../shared/agent';
 import {challenge,type Challenge} from '../shared/study-inspection';
 import {validStudy,studyDelta,studyRunMs,researchProfile,type StudyDelta} from '../shared/market-study';
 import {automaticCopies,saveCopy} from '../packages/local-storage/research-archive';
+import {cacheEnabled,cacheSession,localSession} from '../packages/local-storage/session-cache';
 import {researchBudgets} from '../packages/ai-research/execution-budget';
 import {validDeskReview} from '../shared/desk-review';
 export type AnalysisEvent = { tools?:{label:string;source:string;ms:number;state:string;params?:string;result?:string;at?:number;reused?:boolean}[]; agentRead?:AgentChallenge; challenge?:Challenge; teaching?: import('../shared/analysis-request').TeachingResult; type: 'status' | 'chart' | 'result' | 'error' | 'heartbeat' | 'study-delta' | 'study-read' | 'agent-read'; delta?:StudyDelta; requestId: string; stage?: string; text?: string; chart?: import('../shared/chart').ChartState; sessionId?: string; message?: Message; analysis?: Analysis; error?: string; diagnosticId?: string; recovered?: boolean };
@@ -191,6 +192,15 @@ function readAnalysisEvent(value: unknown, request: unknown): AnalysisEvent {
 export function readSavedAnalysis(value: unknown, request: unknown): AnalysisEvent {
   return readAnalysisEvent({ ...(isRecord(value) ? value : {}), type: 'result', recovered: true }, request);
 }
+// Optional edition transport. Local editions use the normal study routes.
+export interface StudyFiles {
+  offer: (job:AgentChallenge|Challenge,ticket:unknown,requestId:string,signal:AbortSignal)=>void;
+  submit: (requestId:string,body:string,signal:AbortSignal)=>Promise<boolean>|undefined;
+  read: (ticket:unknown,requestId:string,signal:AbortSignal)=>Promise<({type:'study-delta';delta:StudyDelta}|{type:'status';tools:AnalysisEvent['tools']})[]>;
+}
+let studyFiles:StudyFiles|undefined;
+export function installStudyFiles(files:StudyFiles){studyFiles=files}
+
 export async function analyzeEvents(body: unknown, signal: AbortSignal, receive: (event: AnalysisEvent) => void): Promise<AnalysisEvent> {
   const version = storageScopeVersion();
   const sessionVersion = accountSessionVersion();
@@ -212,11 +222,34 @@ export async function analyzeEvents(body: unknown, signal: AbortSignal, receive:
     }
     receive(event);
   };
-  const decode=(data:unknown)=>{requireCurrentScope(version);transportSignal.throwIfAborted();const event=readAnalysisEvent(data,body);
+  const files=isRecord(body)&&body.agent?studyFiles:undefined;
+  const preview=new AbortController();
+  const fileSignal=AbortSignal.any([transportSignal,preview.signal]);
+  let downloads=Promise.resolve();
+  const decode=(data:unknown)=>{
+    requireCurrentScope(version);
+    transportSignal.throwIfAborted();
+    if(files && isRecord(data) && isRecord(body) && data.type==='study-file' && data.requestId===body.requestId){
+      if(!Number.isSafeInteger(data.seq)||data.seq<=sequence)return;
+      sequence=data.seq;
+      downloads=downloads.then(async()=>{
+        fileSignal.throwIfAborted();
+        const parts=await files.read(data.file,data.requestId,fileSignal);
+        requireCurrentScope(version);
+        fileSignal.throwIfAborted();
+        for(const part of parts)deliver(readAnalysisEvent({...part,requestId:data.requestId},body));
+      }).catch(()=>{ /* The authoritative result still arrives on the original request. */ });
+      return;
+    }
+    const event=readAnalysisEvent(data,body);
     if(isRecord(data)&&Number.isSafeInteger(data.seq)){if(data.seq<=sequence)return;sequence=data.seq}
+    const job=event.agentRead??event.challenge;
+    if(job && files && isRecord(data) && data.upload)files.offer(job,data.upload,event.requestId,fileSignal);
     if(event.type==='error'){canRecover=false;throw new Error(withDiagnostic(event.error||'分析未完成',event))}deliver(event);return event};
   try {
-    const response = await fetch('/api/analyze', { method: 'POST', signal: transportSignal, headers: requestHeaders(), body: JSON.stringify(body) });
+    const headers=requestHeaders();
+    if(files)headers.set('X-CoinK-Research-Files','1');
+    const response = await fetch('/api/analyze', { method: 'POST', signal: transportSignal, headers, body: JSON.stringify(body) });
     requireCurrentScope(version);
     transportSignal.throwIfAborted();
     if (!response.ok) {
@@ -280,8 +313,12 @@ export async function analyzeEvents(body: unknown, signal: AbortSignal, receive:
       throw new AnalysisDeliveryError(deadline.signal.aborted);
     }
     throw error;
-  } finally { clearTimeout(timer); }
+  } finally { preview.abort(); clearTimeout(timer); }
 }
+type PublicNewsReader=(path:string,signal:AbortSignal)=>Promise<unknown>;
+let publicNews:PublicNewsReader|undefined;
+export function installPublicNews(reader:PublicNewsReader){publicNews=reader}
+
 export async function api<T = any>(path:string, options:RequestInit = {}):Promise<T> {
   const version = storageScopeVersion();
   const sessionVersion = accountSessionVersion();
@@ -293,8 +330,26 @@ export async function api<T = any>(path:string, options:RequestInit = {}):Promis
   const changesAuthentication = authenticationPaths.has(path) && method !== 'GET';
   if (changesAuthentication) authenticationChanges++;
   try {
-    const response = await fetch('/api'+path,{...options,signal,headers:requestHeaders(options.headers)});
+    if(publicNews && method==='GET' && (path.startsWith('/news?') || path.startsWith('/news/events/'))){
+      const fresh=await publicNews(path,signal).catch(()=>undefined);
+      requireCurrentScope(version);
+      signal.throwIfAborted();
+      if(fresh!==undefined)return fresh as T;
+    }
+    const read=method==='POST' && studyFiles && /^\/study\/([a-f0-9-]{36})\/read$/i.exec(path);
+    if(read && typeof options.body==='string'){
+      const sent=studyFiles?.submit(read[1],options.body,signal);
+      if(sent && await sent){requireCurrentScope(version);return {accepted:true} as T;}
+    }
+    const headers=requestHeaders(options.headers);
+    const id=/^\/sessions\/([a-f0-9-]{36})$/i.exec(path)?.[1];
+    const cached=id && method==='GET' && cacheEnabled()?await localSession(id).catch(()=>undefined):undefined;
     requireCurrentScope(version);
+    if(cached)headers.set('X-Coink-Session-Digest',cached.digest);
+    const response = await fetch('/api'+path,{...options,signal,headers});
+    requireCurrentScope(version);
+    if(cached && response.status===204 && response.headers.get('X-Coink-Session-Digest')===cached.digest)return cached.session;
+    if(id && (response.status===404 || method==='DELETE'&&response.ok))void cacheSession(id).catch(()=>{});
     let data: any; try {data=await response.json();} catch (cause) {if(signal.aborted)throw signal.reason;throw new ApiError(`服务响应异常 (${response.status})`,response.status,{});}
     requireCurrentScope(version);
     signal.throwIfAborted();
@@ -303,6 +358,7 @@ export async function api<T = any>(path:string, options:RequestInit = {}):Promis
       reportAccountChange(response.status, data);
       throw new ApiError(withDiagnostic(data.error?.message || data.error || data.message || `请求失败 (${response.status})`, data), response.status, data);
     }
+    if(id && method==='GET')void cacheSession(id,data).catch(()=>{});
     return data;
   } catch (cause) {
     requireCurrentScope(version);

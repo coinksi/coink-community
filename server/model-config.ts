@@ -32,6 +32,11 @@ export function modelDefaults(): Pick<Settings, 'provider' | 'baseUrl' | 'model'
     ? { provider: 'openai-compatible', baseUrl, model, apiKey: '' }
     : { provider: 'local', baseUrl: '', model: '', apiKey: '' };
 }
+export function hasModelCredential(settings:Settings){
+  const route=chosenRoute();
+  if(route?.transport)return route.baseUrl===settings.baseUrl && route.model===settings.model;
+  return !!modelApiKey(settings);
+}
 export function modelApiKey(settings: Settings): string {
   const override=studyOverride();if(override){if(settings.baseUrl!==override.baseUrl||settings.model!==override.model)throw new Error('研究模型配置已变更');return override.apiKey;}
   const route=chosenRoute();

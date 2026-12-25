@@ -21,7 +21,7 @@ export type MarketQuality = {
   sourceFailures: MarketSourceFailure[]; warnings: string[];
 };
 export type MarketProvenance = {
-  adapter: 'ccxt' | 'client-snapshot'; adapterVersion: string; endpoint: string; verification: 'server-fetched' | 'user-provided';
+  adapter: 'ccxt' | 'binance-rest' | 'client-snapshot'; adapterVersion: string; endpoint: string; verification: 'server-fetched' | 'user-provided';
   snapshotId: string; fetchedAt: number;
 };
 export type MarketCatalogItem = MarketIdentity & {
