@@ -1,3 +1,5 @@
+import {replay172} from '../../server/replay172.ts';
+import type {StudyCheckpoint} from '../../shared/types.ts';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
@@ -46,4 +48,39 @@ test('reopened page only answers live inspection jobs for its own market and wor
     await cancelled;
     assert.deepEqual(inspect.waiting(requestId),[]);
   }finally{controller.abort();server.close();}
+});
+
+test('replay saves new evidence and drafts but never rewrites idle or restricted checkpoints',()=>{
+  const saved:StudyCheckpoint[]=[];
+  let time=0;
+  const point:StudyCheckpoint={answer:'',evidence:[],at:time,seq:0,market:'BTC',tf:'1h'};
+  const run=replay172(new AbortController(),point,()=>saved.push(structuredClone(point)),()=>time);
+  const answer=(text:string)=>run.append('study-delta',{delta:{role:'lead',channel:'answer',text}},'one');
+  for(let i=0;i<100;i++){
+    time+=5000;
+    run.append('status',{},'one');
+    run.append('heartbeat',{},'one');
+  }
+  assert.equal(saved.length,0);
+  assert.equal(run.read(0).events.length,200);
+  run.checkpoint(['public']);
+  answer('draft');
+  assert.equal(saved.length,1);
+  time+=4000;
+  run.append('heartbeat',{},'one');
+  assert.equal(saved[1].answer,'draft');
+  assert.deepEqual(saved[1].evidence,['public']);
+  time+=5000;
+  run.checkpoint(['public']);
+  assert.equal(saved.length,2);
+  run.restrict();
+  time+=10000;
+  answer('licensed');
+  run.checkpoint(['restricted']);
+  run.restrict();
+  assert.equal(saved.length,3);
+  assert.ok(saved[2].restricted);
+  assert.equal(point.answer,'');
+  assert.deepEqual(point.evidence,[]);
+  assert.deepEqual(saved[2],point);
 });

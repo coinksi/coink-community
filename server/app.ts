@@ -358,7 +358,8 @@ export function createApp(store = new Store(), _legacyExchangeDeps: unknown = {}
       ? browserRead.waiting(requestId) : [];
     res.json({requestId,...(waiting.length?{waiting}:{}),
       ...(task&&req.query.after!==undefined?task.read(z.coerce.number().int().nonnegative().parse(req.query.after)):{}),
-      ...(checkpoint&&checkpoint.at>Date.now()-86400000?{draft:checkpoint.answer,canResume:!checkpoint.restricted}:{}),
+      ...(checkpoint && !checkpoint.restricted && checkpoint.at>Date.now()-86400000
+        ? {draft:checkpoint.answer,canResume:receipt.status==='failed'||receipt.status==='interrupted'} : {}),
       status: receipt?.status === 'completed' ? 'deleted' : receipt?.status ?? 'not_found',
       ...(receipt?.error ? {error:receipt.error}:{}), ...(receipt?.operation ? {operation:receipt.operation}:{})});
   });
@@ -642,8 +643,8 @@ export function createApp(store = new Store(), _legacyExchangeDeps: unknown = {}
           checkResearch();
         }
         if(agent.receipt&&(agent.reuse||!attachMarket.receipt(agent.receipt,store.path,req)))throw new RuntimeError(409,'purchase_expired','数据解读凭证已过期 / Expired data');
-        const result=await investigate({runtime:edition?.researchRuntime,compute:agent.preferences.quant?edition?.quantCompute:undefined,input:agent,question:originalMessage,resume:cp?{answer:cp.answer,evidence:cp.evidence,at:cp.at}:undefined,checkpoint:items=>{point.evidence=items},session:{...session,symbol:input.symbol,interval:input.interval,method:input.method},runId,settings,signal,guard:checkResearch,wire,
-          localReview:!edition,directory:()=>attachMarket.directory(req,store.path),querySource:(id,params,signal)=>{point.restricted=true;point.evidence=[];point.answer='';return attachMarket.research(req,store.path,id,params,signal)},stepLimit:edition?.researchSteps?.(),paid:agent.receipt?()=>attachMarket.receipt(agent.receipt!,store.path,req):undefined,
+        const result=await investigate({runtime:edition?.researchRuntime,compute:agent.preferences.quant?edition?.quantCompute:undefined,input:agent,question:originalMessage,resume:cp?{answer:cp.answer,evidence:cp.evidence,at:cp.at}:undefined,checkpoint:task?.checkpoint,session:{...session,symbol:input.symbol,interval:input.interval,method:input.method},runId,settings,signal,guard:checkResearch,wire,
+          localReview:!edition,directory:()=>attachMarket.directory(req,store.path),querySource:(id,params,signal)=>{task?.restrict();return attachMarket.research(req,store.path,id,params,signal)},stepLimit:edition?.researchSteps?.(),paid:agent.receipt?()=>attachMarket.receipt(agent.receipt!,store.path,req):undefined,
           authorizeChart:source=>{if(!existingSession?.messages.some(m=>m.agent&&m.analysis===source)){assertMemoryChart(source);assertScopedChartContext(source,scopedInstructions)}},
           send:delta=>emit('study-delta',{delta}),progress:(text,tools)=>emit('status',{stage:'study',text,tools}),
           freeze:(range,stop)=>freezeRead({request:runId,market:agent.market,tf:agent.tf,observed:agent.observed!,range},input.symbol,agentStart,stop,challenge=>emit('agent-read',{challenge})),
