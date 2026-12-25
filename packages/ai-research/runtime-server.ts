@@ -1,4 +1,5 @@
 import express, {type Application} from 'express';
+import {inspectionScope} from '../../shared/study-inspection.ts';
 import {investigate,type Investigation,type ReviewGraph} from './agent.ts';
 import type {Action,Batch,ModelReply,Notice,Packet,RuntimeResult,Start,ProviderCounts} from './remote-investigation.ts';
 import {agentClient,type AgentBudget} from './agent-client.ts';
@@ -122,10 +123,13 @@ function begin(start:Start,discard:()=>void,reviewGraph?:ReviewGraph,send?:Worke
       if (!input.chart || source.chart?.runId!==input.chart.runId) throw Error('Chart scope changed');
     },
     freeze:range=>request({op:'freeze',range}),
-    sources:study=>({read:task=>request({op:'read',study,task}),offerRoute:path=>request({op:'offer',study,path})}),
+    sources:source=>{
+      const study=inspectionScope(source);
+      return {read:task=>request({op:'read',study,task}),offerRoute:path=>request({op:'offer',study,path})};
+    },
     delegated:{
       limits:start.limits,lastCall:()=>last,
-      purchasable:study=>request({op:'purchasable',study}),
+      purchasable:study=>request({op:'purchasable',study:inspectionScope(study)}),
       client:direct?directClient:(record,correction)=>({model,keepsReasoning:'turn',async *stream(modelRequest,stop){
         stop?.throwIfAborted();
         const reply=await request<ModelReply>({op:'model',request:modelRequest,correction,external:!!record.external});

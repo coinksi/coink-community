@@ -1,4 +1,5 @@
 import {recentBitcoinBlocks} from './bitcoin.ts';
+import type {InspectionScope} from '../../shared/study-inspection.ts';
 import {annualMacro,macroFields} from './macro.ts';
 import {executionBudget} from './execution-budget.ts';
 import {remoteInvestigation} from './remote-investigation.ts';
@@ -49,7 +50,7 @@ export type Investigation={
  delegated?:{purchasable:(study:MarketStudy)=>Promise<string[]>;client:(record:AgentRecord,correction:boolean)=>ReturnType<typeof agentClient>;lastCall:()=>boolean;limits:ReturnType<typeof studyLimits>};
  localReview?:boolean;resume?:{answer:string;evidence:string[];at:number};checkpoint?:(items:string[])=>void;directory?:()=>{source:string;id:string;title:string;fields:string[];required:string[];access?:string}[];querySource?:(id:string,params:Record<string,string>,stop:AbortSignal)=>Promise<unknown>;stepLimit?:number;input:AgentInput;question:string;session:Session;runId:string;settings:Settings;signal:AbortSignal;guard:()=>void;wire:Pick<WireService,'around'|'detail'>;send:(d:StudyDelta)=>void;progress:(s:string,tools?:{label:string;source:string;ms:number;state:string}[])=>void;
  paid?:()=>StudySources['paid']|Promise<StudySources['paid']>;authorizeChart:(source:Analysis)=>void;
- freeze:(range:StudyWindow|undefined,stop:AbortSignal)=>Promise<Frozen|undefined>;sources:(s:MarketStudy)=>StudySources};
+ freeze:(range:StudyWindow|undefined,stop:AbortSignal)=>Promise<Frozen|undefined>;sources:(s:InspectionScope)=>StudySources};
 function preview(value:unknown){
  const full=JSON.stringify(value);if(full.length<=3000)return full;
  const excerpt=JSON.stringify(value,(_,v)=>Array.isArray(v)&&v.length>5?[...v.slice(0,2),'…',...v.slice(-2)]:typeof v==='string'&&v.length>260?v.slice(0,260)+'…':v,1);

@@ -4,6 +4,15 @@ import {createLocalRuntime} from '../../server/deep-runtime.ts';
 import type {Store} from '../../server/store.ts';
 import {conditionMet,reportConditionSchema} from '../../shared/automation-policy.ts';
 import type {AutomationJob} from '../../shared/runtime.ts';
+import {inspectionScope} from '../../shared/study-inspection.ts';
+
+test('remote market callbacks transmit only the inspection identity and cutoff',()=>{
+  const required={requestId:crypto.randomUUID(),snapshotId:crypto.randomUUID(),observed:3000,to:2000,event:true,market:{base:'BTC'}};
+  const full={...required,market:{...required.market,quote:'USDT'},question:'private',facts:['x'.repeat(60000)]};
+  const scoped=inspectionScope(full);
+  assert.deepEqual(scoped,required);
+  assert.ok(JSON.stringify(scoped).length*100<JSON.stringify(full).length);
+});
 
 test('scheduled observations miss without calling the model and resume at the next occurrence',async()=>{
   const now=Math.floor(Date.now()/1000);

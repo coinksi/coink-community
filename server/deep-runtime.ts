@@ -1,18 +1,17 @@
 import {conditionMet,reportConditionSchema,reportObservationSchema} from '../shared/automation-policy.ts';
 import { coinkEnv } from '../shared/legacy-coink.ts';
-import {nextCandleTime,isCandleTimeAligned} from '../shared/market-intervals.ts';
-import {marketSymbolSchema, marketRequestMatches} from '../shared/market-symbol.ts';
+import {nextCandleTime} from '../shared/market-intervals.ts';
+import {marketSymbolSchema} from '../shared/market-symbol.ts';
+import {parseMarket,prepareReport,requireClosedMarket} from './report-sample.ts';
 import { automationMissedPolicySchema, automationMissedPolicy, automationMissedNotice, AUTOMATION_TIMELY_SECONDS, AUTOMATION_RUN_LIMIT, AUTOMATION_JOB_LIMIT } from '../shared/automation-policy.ts';
 import { resolveModelSettings } from './model-config.ts';
 import { randomUUID } from 'node:crypto';
 import type { Application, Request, Response } from 'express';
 import { z } from 'zod';
 import type { Interval, MarketData } from '../shared/types.ts';
-import { liveSnapshotIssue } from '../shared/market-time.ts';
 import type { AutomationJob, AutomationRun, AutomationRequest, AutomationSchedule, PersonalStrategy, RunDetails, StrategyEvent, StrategySimulation } from '../shared/runtime.ts';
 import {addNotification} from './notifications.ts';
 import { INTERVALS, SYMBOLS, getMarket, serverMarketDisabled } from './market.ts';
-import { intervalSeconds } from './engine.ts';
 import { isStoreWriteBlocked, WorkspaceStorageLimitError, type Store } from './store.ts';
 import { validateAutomationSchedule as scheduleSchema, nextAutomationRun as nextRun, previewAutomationPlan } from './automation-schedule.ts';
 import { RuntimeError } from './runtime-error.ts';
@@ -20,8 +19,6 @@ import { withWorkspace, workspaceId } from './workspace-context.ts';
 import { withResourceLease } from './resource-lease.ts';
 import { draftResearchWithModel, draftStrategyWithModel } from './model.ts';
 import { createResearchDocument, MAX_RESEARCH_REPORTS, reserveResearchReportSlot } from './research-report.ts';
-import { computeIndicators } from './engine.ts';
-import { savedMarketIdentitySchema, savedMarketProvenanceSchema, savedMarketQualitySchema } from '../shared/market-metadata.ts';
 import { researchReportMarkdown } from '../shared/research.ts';
 import { reportMemoryOptionsSchema, reportMemoryOptions } from '../shared/report-memory.ts';
 import { captureReportMemory, type ReportMemoryReader } from './report-memory.ts';
@@ -69,31 +66,6 @@ function consumeOnceSchedule(job: AutomationJob) {
 function rememberAutomationRun(store: Store, run: AutomationRun) {
   const rows = [run, ...store.data.automationRuns.filter(row => row.id !== run.id)];
   store.data.automationRuns = rows.filter((row, index) => index < AUTOMATION_RUN_LIMIT || row.status === 'running');
-}
-const parseMarket = async (get: (symbol: string, interval: Interval, limit: number) => Promise<MarketData>, symbol: string, interval: Interval) => {
-  const market = await get(symbol, interval, 1000), step = intervalSeconds[interval];
-  // Use the returned snapshot's capture time. A request started before a bar
-  // closes can return after it closes; request-start time would drop that bar.
-  const observedThrough = Math.min(market.updatedAt, now());
-  return { market, candles: market.candles.filter(c => nextCandleTime(c.time, interval) <= observedThrough) };
-};
-function requireClosedMarket(market: MarketData, candles: MarketData['candles'], symbol: string, interval: Interval, minimum: number, allowDemo = false, requireFresh = true) {
-  if (!marketRequestMatches(market, symbol) || market.interval !== interval) throw new RuntimeError(502, 'runtime_market_invalid', '行情交易对或周期不匹配。');
-  if (market.market && (market.market.type !== 'spot' || market.market.exchange !== market.source || market.market.active === false))
-    throw new RuntimeError(502, 'runtime_market_invalid', '行情来源、市场类型或交易状态不一致。');
-  if (!allowDemo && (market.isDemo || market.source === 'demo')) throw new RuntimeError(502, 'runtime_market_unavailable', '真实行情不可用，本次未生成行情摘要或策略信号。');
-  if (requireFresh) {
-    const issue = liveSnapshotIssue({ capturedAt: market.updatedAt, interval, candles: market.candles }, now());
-    if (issue) throw new RuntimeError(502, 'runtime_market_stale', issue);
-  }
-  const step = intervalSeconds[interval];
-  if (candles.some((c, i) => !Number.isSafeInteger(c.time) || !isCandleTimeAligned(c.time, interval) || i > 0 && c.time !== nextCandleTime(candles[i - 1].time, interval)
-    || ![c.open, c.high, c.low, c.close, c.volume].every(Number.isFinite) || c.low <= 0 || c.high < Math.max(c.open, c.close)
-    || c.low > Math.min(c.open, c.close) || c.volume < 0))
-    throw new RuntimeError(502, 'runtime_market_invalid', '行情存在缺口或无效K线，本次结果不可用。');
-  if (candles.length < minimum) throw new RuntimeError(502, 'runtime_history_insufficient', `已收盘K线不足${minimum}根。`);
-  if (requireFresh && now() >= nextCandleTime(nextCandleTime(candles.at(-1)!.time, interval), interval) + 30)
-    throw new RuntimeError(502, 'runtime_market_stale', '最新已收盘行情滞后，请等待行情恢复后重试。');
 }
 const strategyEpochs = new WeakMap<PersonalStrategy, number>();
 type StrategyCheckResult = { events: StrategyEvent[]; summary: string; source: MarketData['source']; candleTime: number };
@@ -314,36 +286,23 @@ function makeRuntime(store: Store, get: typeof getMarket, options: RuntimeOption
           const scope = captureReportMemory({ kind: 'market-observation', symbol: job.symbol, focus: clean(job.prompt, 8000), options: memoryOptions, automatic: true }, options.memory);
           if (scope) run.personalContext = scope.context;
           const validateScope = () => { requireCurrent(); scope?.validate(); if (!marketChecksEnabled) requireReport(options.reports,!!job.hostedConfirmedAt); };
-          const { market, candles } = await parseMarket(options.reports?.market ?? get, job.symbol, job.interval);
+          const prepared=options.reports?.prepare;
+          const sample=prepared
+            ? await prepared(job.symbol,job.interval,controller.signal)
+            : await parseMarket(options.reports?.market ?? get,job.symbol,job.interval)
+                .then(({market,candles})=>prepareReport(market,candles,job));
           validateScope();
-          requireCurrent();
-          requireClosedMarket(market, candles, job.symbol, job.interval, 30);
-          const rows = candles.slice(-30), first = rows[0], last = rows.at(-1)!, high = Math.max(...rows.map(x => x.high)), low = Math.min(...rows.map(x => x.low));
-          const summary = `${job.symbol} ${job.interval} 公开现货行情观察：最近30根收盘 ${first.close} → ${last.close}（${((last.close/first.close-1)*100).toFixed(2)}%），样本区间最低 ${low}、最高 ${high}。来源：${market.source}。最近收盘时间：${new Date((nextCandleTime(last.time,job.interval)) * 1000).toISOString()}。`;
-          {
-            const identity = savedMarketIdentitySchema.safeParse(market.market), provenance = savedMarketProvenanceSchema.safeParse(market.provenance), quality = savedMarketQualitySchema.safeParse(market.quality);
-            if (!identity.success || !provenance.success || !quality.success || identity.data.exchange !== market.source || identity.data.active === false
-              || provenance.data.verification !== 'server-fetched' || !['live','partial'].includes(quality.data.status) || quality.data.mode !== 'live'
-              || quality.data.observedAt !== market.updatedAt || provenance.data.fetchedAt !== market.updatedAt)
-              throw new RuntimeError(502, 'research_market_identity_missing', '行情缺少一致的市场身份、采集来源或实时状态，未请求模型。');
-            if (candles.length < 50) throw new RuntimeError(502, 'research_data_missing', '连续已收盘行情不足50根，未生成 AI 行情研究。');
-            const evidenceBars = candles.slice(-120), indicator = computeIndicators(evidenceBars);
-            const indicatorDetail = `${identity.data.exchange.toUpperCase()} 现货 ${identity.data.unifiedSymbol}（计价 ${identity.data.quote}）· ${job.interval}；以 A3 的 ${evidenceBars.length} 根已收盘K线计算：EMA20=${indicator.ema20}；EMA50=${indicator.ema50}；RSI14=${indicator.rsi}。指标仅描述这个冻结窗口，不含形成中K线，不代表方向概率。${market.warning ?? ''}`;
-            const releaseSlot = reserveResearchReportSlot(store);
-            try {
-              const report = await createResearchDocument(settings, { id: run.id, kind: 'market-observation', symbol: job.symbol, days: null,
-                focus: clean(job.prompt, 8000), snapshotAt: market.updatedAt, isDemo: false, requestKey: `automation:${run.id}`,
-                origin: { type: 'automation', jobId: job.id, jobName: job.name }, evidence: [
-                  { id: 'A1', label: '最近30根已收盘K线统计', detail: summary },
-                  { id: 'A2', label: '同一冻结窗口的已收盘指标', detail: indicatorDetail },
-                  { id: 'A3', label: '冻结市场身份与原始已收盘K线', detail: JSON.stringify({market:identity.data,source:market.source,interval:job.interval,capturedAt:market.updatedAt,provenance:provenance.data,quality:quality.data,candles:evidenceBars}) },
-                ], personalContext: scope!.context }, { model: options.reportModel, signal: controller.signal, validateScope, beforeDispatch: () => { validateScope(); scope!.beforeDispatch(); } });
-              requireCurrent();
-              if (store.data.reports.length >= MAX_RESEARCH_REPORTS) throw new RuntimeError(409, 'report_limit', '报告库已满，本次结果未保存。');
-              validateScope();
-              store.data.reports.unshift(report); run.reportId = report.id; run.output = researchReportMarkdown(report);
-            } finally { releaseSlot(); }
-          }
+          const releaseSlot = reserveResearchReportSlot(store);
+          try {
+            const report = await createResearchDocument(settings, { id: run.id, kind: 'market-observation', symbol: job.symbol, days: null,
+              focus: clean(job.prompt, 8000), snapshotAt: sample.snapshotAt, isDemo: false, requestKey: `automation:${run.id}`,
+              origin: { type: 'automation', jobId: job.id, jobName: job.name }, evidence:sample.evidence,
+              personalContext: scope!.context }, { model: options.reportModel, signal: controller.signal, validateScope, beforeDispatch: () => { validateScope(); scope!.beforeDispatch(); } });
+            requireCurrent();
+            if (store.data.reports.length >= MAX_RESEARCH_REPORTS) throw new RuntimeError(409, 'report_limit', '报告库已满，本次结果未保存。');
+            validateScope();
+            store.data.reports.unshift(report); run.reportId = report.id; run.output = researchReportMarkdown(report);
+          } finally { releaseSlot(); }
         }
         requireCurrent();
         if (run.status === 'running') {

@@ -1,8 +1,8 @@
 import {randomUUID} from 'node:crypto';
 import {agentRecord,type AgentRecord} from '../../shared/agent.ts';
 import type {Analysis,Session} from '../../shared/types.ts';
-import type {StudyEffort,MarketStudy,StudyWindow} from '../../shared/market-study.ts';
-import type {Task} from '../../shared/study-inspection.ts';
+import type {StudyEffort,StudyWindow} from '../../shared/market-study.ts';
+import type {Task,InspectionScope} from '../../shared/study-inspection.ts';
 import type {ModelRequest,ModelChunk} from '../../third-party/tradingagents/v103/contracts/model.ts';
 import {inStudyRole,type studyLimits} from '../../server/study-models.ts';
 import {governedModelCall,lastAgentCall,modelTokenUsage} from '../../server/model-governance.ts';
@@ -26,13 +26,13 @@ export type Action =
   | {op:'compute';input:QuantInput}
   | {op:'model';request:ModelRequest;correction:boolean;external:boolean}
   | {op:'freeze';range?:StudyWindow}
-  | {op:'read';study:MarketStudy;task:Task}
+  | {op:'read';study:InspectionScope;task:Task}
   | {op:'around';asset:string;from:number;to:number}
   | {op:'detail';key:string}
   | {op:'source';id:string;params:Record<string,string>}
   | {op:'paid'}
-  | {op:'purchasable';study:MarketStudy}
-  | {op:'offer';study:MarketStudy;path:string};
+  | {op:'purchasable';study:InspectionScope}
+  | {op:'offer';study:InspectionScope;path:string};
 export type Notice = {type:'progress';args:Parameters<Investigation['progress']>}
   | {type:'delta';data:Parameters<Investigation['send']>[0]} | {type:'checkpoint';items:string[]};
 export type Reply={seq:number;data?:unknown;failed?:boolean};
@@ -76,6 +76,9 @@ export async function remoteInvestigation(p:Investigation,runtime:ResearchRuntim
     const service=async(action:Action)=>{
       signal.throwIfAborted();
       p.guard();
+      if('study' in action && (action.study.requestId!==p.runId || action.study.observed!==p.input.observed)){
+        throw Error('Stale research scope');
+      }
       switch (action.op) {
         case 'compute': {
           if (!p.input.preferences.quant || !p.compute || p.resume || p.input.receipt || p.input.reuse) throw Error('Quant unavailable');

@@ -13,6 +13,7 @@ export type QuantInput={closes:number[];horizon:number;feeBps:number;expression?
 export type QuantCompute=(input:QuantInput,signal:AbortSignal)=>Promise<unknown>;
 export interface ModelAdapter {
   automationReports?: {
+    prepare?:(symbol:string,interval:import('../../shared/types.ts').Interval,signal:AbortSignal)=>Promise<{snapshotAt:number;evidence:import('../../shared/research.ts').ResearchEvidence[]}>;
     observe?:(symbol:string,metric:import('../../shared/automation-policy.ts').ReportCondition['metric'],signal:AbortSignal)=>Promise<import('../../shared/automation-policy.ts').ReportObservation>;
     enabled:()=>boolean; market:typeof import('../market-data/market.ts').getMarket };
   quantCompute?: QuantCompute;
