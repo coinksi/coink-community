@@ -141,8 +141,8 @@ export async function investigate(p:Investigation){
  let missing=false;
  const unavailable=(why:string)=>{missing=true;return refuse(why)};
  if (p.compute && a.preferences.quant && !pinned && !a.receipt && !p.resume) {
-   add('compute_quant','Run isolated Python SMA20, train-only window selection and IID bootstrap on closed bars. Fees are one-way basis points. Optionally generate a Python factor expression to fit next-bar return with ridge regression. Compare holdout RMSE to the training mean baseline. Report expression, sample, costs, limitations and exploratory results. Repeated holdout tuning is not independent validation.',{
-     expression:z.string().min(1).max(256).optional().describe('Arithmetic only (+ - * / parentheses), decimal numbers, lagged returns r1 r5 r20, gaps to moving averages gap5 gap20 and return volatility vol20. Example: (r5 - r20) / (vol20 + 0.0001)'),
+   add('compute_quant','Run isolated Python SMA20, train-only window selection and IID bootstrap on closed bars. Fees are one-way basis points. Optionally generate a Python factor expression to fit next-bar return with ridge regression. Compare frozen holdout RMSE to the training mean baseline. When walkForward is present, compare all four expanding-window splits separately. Report expression, sample, costs, limitations and exploratory results. Repeated holdout tuning is not independent validation.',{
+     expression:z.string().min(1).max(512).optional().describe('Python scalar program. Up to 6 assignments of new lowercase alphanumeric names on separate lines, then one final expression. Max 100 AST nodes. Arithmetic only (+ - * / parentheses), decimal numbers, lagged returns r1 r5 r20, gaps to moving averages gap5 gap20 and return volatility vol20. Example: spread = r5 - r20\nspread / (vol20 + 0.0001)'),
      horizon:z.number().int().min(1).max(60),feeBps:z.number().min(0).max(1000),
    },async ({horizon,feeBps,expression},context)=>{
      const {data}=await frozen(context.signal,a.range);
