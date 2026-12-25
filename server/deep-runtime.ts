@@ -1,3 +1,4 @@
+import {conditionMet,reportConditionSchema,reportObservationSchema} from '../shared/automation-policy.ts';
 import { coinkEnv } from '../shared/legacy-coink.ts';
 import {nextCandleTime,isCandleTimeAligned} from '../shared/market-intervals.ts';
 import {marketSymbolSchema, marketRequestMatches} from '../shared/market-symbol.ts';
@@ -249,6 +250,16 @@ function makeRuntime(store: Store, get: typeof getMarket, options: RuntimeOption
     controller?.abort(new RuntimeError(409, 'automation_cancelled', run.error));
     return {run, replayed:false};
   }
+  async function matchesCondition(job:AutomationJob,run:AutomationRun,signal:AbortSignal){
+    if(!job.condition || job.action!=='market_report' || !options.reports?.observe)throw serverMarketDisabled();
+    requireReport(options.reports,!!job.hostedConfirmedAt);
+    const condition=reportConditionSchema.parse(job.condition);
+    const sample=reportObservationSchema.parse(await options.reports.observe(job.symbol,condition.metric,signal));
+    signal.throwIfAborted();
+    if(Math.abs(Date.now()-sample.at)>90000)throw new RuntimeError(503,'observation_stale','观测时间异常，已跳过模型调用。');
+    run.observation=sample;
+    return conditionMet(condition,sample.value);
+  }
   async function executeJob(job: AutomationJob, trigger: 'manual'|'schedule', scheduledFor?: number, request?: AutomationRequest): Promise<AutomationRun> {
     if (!marketChecksEnabled && job.action==='market_report') requireReport(options.reports,!!job.hostedConfirmedAt);
     else if (!runnable(job)) throw serverMarketDisabled();
@@ -282,6 +293,10 @@ function makeRuntime(store: Store, get: typeof getMarket, options: RuntimeOption
           run.status = 'skipped'; run.completedAt = now(); run.error = `计划已延迟 ${now() - scheduledFor} 秒，超过本任务的 ${maxLateness} 秒窗口，本次已跳过。${automationMissedNotice(policy)}`;
           addNotification(store, {kind:'automation',title:`任务跳过：${job.name}`,body:run.error,jobId:job.id,runId:run.id});
         }
+        else if(job.condition && !await matchesCondition(job,run,controller.signal)){
+          run.status='skipped';run.completedAt=now();
+          run.error='条件未满足，观测值 '+run.observation!.value+'，已跳过模型调用。';
+        }
         else if (job.action === 'strategy_check') {
           const strategy = store.data.strategies.find(s => s.id === job.strategyId);
           if (!strategy || strategy.status !== 'active') throw new RuntimeError(409, 'strategy_not_active', '关联策略不存在或未启用，任务不会隐式激活策略。');
@@ -289,6 +304,7 @@ function makeRuntime(store: Store, get: typeof getMarket, options: RuntimeOption
           requireCurrent();
           run.output = `${strategy.name} · ${strategy.symbol} ${strategy.interval}：检查完成。${result.summary}\n\n来源：${result.source.toUpperCase()}。最近K线收盘时间：${new Date((nextCandleTime(result.candleTime,strategy.interval)) * 1000).toISOString()}。只读监测，不会下单。`;
         } else {
+          requireCurrent();
           const settings = resolveModelSettings({ ...store.data.settings });
           if (settings.provider === 'local') throw new RuntimeError(409, 'research_model_required', '模型未连接，未生成报告。');
           if (store.data.reports.length >= MAX_RESEARCH_REPORTS)
@@ -490,7 +506,7 @@ export function createLocalRuntime(store: Store, get: typeof getMarket = getMark
   };
 }
 
-const taskFieldsSchema = z.object({ name: z.string().trim().min(1).max(120), action: z.enum(['market_report','strategy_check','reminder']), prompt: z.string().trim().max(8000), symbol: symbolSchema, interval: intervalSchema, strategyId: z.string().uuid().optional(), schedule: z.unknown(), missedPolicy: automationMissedPolicySchema.optional(), reportMemoryOptions: reportMemoryOptionsSchema.optional(), hostedConfirmed: z.boolean().optional(), reportMemoryConfirmed: z.boolean().optional(), enabled: z.boolean() });
+const taskFieldsSchema = z.object({ condition:reportConditionSchema.nullish(),name: z.string().trim().min(1).max(120), action: z.enum(['market_report','strategy_check','reminder']), prompt: z.string().trim().max(8000), symbol: symbolSchema, interval: intervalSchema, strategyId: z.string().uuid().optional(), schedule: z.unknown(), missedPolicy: automationMissedPolicySchema.optional(), reportMemoryOptions: reportMemoryOptionsSchema.optional(), hostedConfirmed: z.boolean().optional(), reportMemoryConfirmed: z.boolean().optional(), enabled: z.boolean() });
 const taskInputSchema = taskFieldsSchema.extend({ prompt: taskFieldsSchema.shape.prompt.default(''), symbol: symbolSchema.default('BTCUSDT'), interval: intervalSchema.default('1h'), enabled: z.boolean().default(true) });
 const taskSchema = taskInputSchema.superRefine((value, ctx) => { if (value.action === 'strategy_check' && !value.strategyId) ctx.addIssue({code:'custom',path:['strategyId'],message:'策略检查任务必须关联个人策略'}); if (value.action === 'reminder' && (!value.prompt || value.prompt.length > 4000)) ctx.addIssue({code:'custom',path:['prompt'],message:'提醒内容需为1至4000字'}); });
 const taskRevisionSchema = z.number().int().positive().max(Number.MAX_SAFE_INTEGER - 1);
@@ -659,6 +675,9 @@ export function attachDeepRuntimeRoutes(app: Application, store: Store, get: typ
   const makeJob=(input:unknown,prior?:AutomationJob):AutomationJob=>{
     const parsed=taskSchema.parse(prior?{...prior,...input as object}:input),schedule=scheduleSchema(parsed.schedule);
     const hosted = get===getMarket && parsed.action==='market_report' && !!reports;
+    if(parsed.condition && (!hosted || !reports?.observe || !/^[A-Z0-9]{1,24}[/]?USDT$/.test(parsed.symbol))){
+      throw new RuntimeError(400,'report_condition_invalid','条件观测需要已启用的托管报告和 USDT 交易对');
+    }
     if (hosted) requireReport(reports,parsed.hostedConfirmed===true);
     else if (parsed.enabled && parsed.action !== 'reminder') requireMarketChecks();
     if(parsed.action==='strategy_check') {
@@ -670,7 +689,7 @@ export function attachDeepRuntimeRoutes(app: Application, store: Store, get: typ
     const preservedConsent = prior?.action === 'market_report' && prior.reportMemoryConfirmedAt && JSON.stringify(reportMemoryOptions(prior.reportMemoryOptions)) === JSON.stringify(memory);
     if (include && (parsed.reportMemoryConfirmed === false || parsed.reportMemoryConfirmed !== true && !preservedConsent)) throw new RuntimeError(409, 'report_memory_confirmation_required', '请明确确认此任务每次运行可读取最新偏好与所选笔记，再保存任务。');
     if (parsed.action !== 'market_report' && parsed.reportMemoryOptions?.personalDataMode === 'include') throw new RuntimeError(400, 'report_memory_action_unsupported', '提醒和策略检查不支持读取研究记忆；请关闭此选项。');
-    const time=now();return{id:prior?.id??ids(),name:parsed.name,action:parsed.action,prompt:parsed.prompt,symbol:parsed.symbol,interval:parsed.interval,...(parsed.action==='strategy_check'?{strategyId:parsed.strategyId}:{}),...(parsed.action==='market_report'?{reportMemoryOptions:memory,...(hosted?{hostedConfirmedAt:time}:{}),...(include?{reportMemoryConfirmedAt:preservedConsent?prior!.reportMemoryConfirmedAt:time}:{})}:{}),schedule,missedPolicy:automationMissedPolicy(parsed.missedPolicy),enabled:parsed.enabled,revision:(prior?.revision??0)+1,nextRunAt:parsed.enabled?nextRun(schedule,time,null):null,lastRunAt:prior?.lastRunAt??null,createdAt:prior?.createdAt??time,updatedAt:time};
+    const time=now();return{id:prior?.id??ids(),name:parsed.name,action:parsed.action,prompt:parsed.prompt,...(parsed.condition?{condition:parsed.condition}:{}),symbol:parsed.symbol,interval:parsed.interval,...(parsed.action==='strategy_check'?{strategyId:parsed.strategyId}:{}),...(parsed.action==='market_report'?{reportMemoryOptions:memory,...(hosted?{hostedConfirmedAt:time}:{}),...(include?{reportMemoryConfirmedAt:preservedConsent?prior!.reportMemoryConfirmedAt:time}:{})}:{}),schedule,missedPolicy:automationMissedPolicy(parsed.missedPolicy),enabled:parsed.enabled,revision:(prior?.revision??0)+1,nextRunAt:parsed.enabled?nextRun(schedule,time,null):null,lastRunAt:prior?.lastRunAt??null,createdAt:prior?.createdAt??time,updatedAt:time};
   };
   app.get('/api/automations',(_req,res)=>res.json({jobs:store.data.automations,runs:store.data.automationRuns.filter((run,index)=>index<100||run.status==='running'),runtime:worker().status(),
     retention:{jobs:store.data.automations.length,jobLimit:AUTOMATION_JOB_LIMIT,runs:store.data.automationRuns.length,runLimit:AUTOMATION_RUN_LIMIT,notifications:store.data.notifications.length,notificationLimit:2000}}));
@@ -708,7 +727,7 @@ export function attachDeepRuntimeRoutes(app: Application, store: Store, get: typ
     const existing=store.data.automationRuns.find(row=>row.id===requestId);
     const respond=(run:AutomationRun,replayed=false)=>{
       if(run.retryAfterSeconds!==undefined)res.set('Retry-After',String(run.retryAfterSeconds));
-      return res.status(run.status==='running'?202:run.status==='succeeded'?200:['cancelled','interrupted'].includes(run.status)?409:run.errorStatus??502)
+      return res.status(run.status==='running'?202:['succeeded','skipped'].includes(run.status)?200:['cancelled','interrupted'].includes(run.status)?409:run.errorStatus??502)
         .json({run,...(replayed?{replayed:true}:{}),...(run.error?{error:run.error}:{}),...(run.errorCode?{code:run.errorCode}:{}),...(run.retryAfterSeconds===undefined?{}:{retryAfterSeconds:run.retryAfterSeconds})});
     };
     if(existing){if(existing.jobId!==req.params.id||existing.jobSnapshot?.revision!==expectedRevision)throw new RuntimeError(409,'automation_request_changed','此执行编号已用于其他任务或版本。');respond(existing,true);return;}

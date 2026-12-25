@@ -30,7 +30,7 @@ type JobInput = AutomationInput;
 const taskLabels = {
   zh:{actionNames:{market_report:'行情研究报告',strategy_check:'个人策略检查',reminder:'工作区提醒'},
     scheduleNames:{manual:'手动执行',once:'指定时间',interval:'固定间隔',daily:'每天',weekly:'每周',cron:'Cron 表达式'},
-    runNames:{running:'执行中',succeeded:'已完成',failed:'失败',cancelled:'已取消',interrupted:'服务中断',skipped:'逾期跳过'},
+    runNames:{running:'执行中',succeeded:'已完成',failed:'失败',cancelled:'已取消',interrupted:'服务中断',skipped:'已跳过'},
     weekdays:['周日','周一','周二','周三','周四','周五','周六']},
   en:{actionNames:{market_report:'Market report',strategy_check:'Strategy check',reminder:'Reminder'},
     scheduleNames:{manual:'Manual',once:'Once',interval:'Interval',daily:'Daily',weekly:'Weekly',cron:'Cron expression'},
@@ -165,6 +165,7 @@ export default function AutomationCenter({ toast, initialTab = 'jobs', onUnreadC
       await load();
       if (result.run && result.run.status !== 'running') forgetRun(job.id, request.id);
       if (result.run?.status === 'running') toast('该请求仍在执行，已保留同一执行编号，可在历史中查看进度');
+      else if (result.run?.status === 'skipped') toast(result.run.error || '跳过本次研究');
       else if (result.run?.status === 'failed' || result.run?.status === 'cancelled' || result.run?.status === 'interrupted') toast(result.run.error || '任务未完成，详细原因已保留在执行历史');
       else toast('任务完成，结果已进入工作区收件箱');
     } catch (e) {
@@ -265,6 +266,10 @@ function AutomationForm({ reportEnabled, initial, recovery, strategies, strategi
   const {actionNames,scheduleNames,weekdays}=taskLabels[getLanguage()];
   const [name, setName] = useState(source?.name ?? ''), [action, setAction] = useState<AutomationJob['action']>(source?.action ?? 'reminder'), [prompt, setPrompt] = useState(source?.prompt ?? ''), [symbol, setSymbol] = useState(source?.symbol ?? 'BTCUSDT'), [interval, setInterval] = useState<Interval>(source?.interval ?? '1h'), [strategyId, setStrategyId] = useState(source?.strategyId ?? '');
   const [scheduleType, setScheduleType] = useState<AutomationSchedule['type']>(source?.schedule.type ?? 'daily'), [timezone, setTimezone] = useState(source?.schedule.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone ?? 'Asia/Shanghai'), [value, setValue] = useState(source?.schedule.value ?? '09:30'), [enabled, setEnabled] = useState(source?.enabled ?? true), [busy, setBusy] = useState(false), [error, setError] = useState('');
+  type Condition=NonNullable<AutomationJob['condition']>;
+  const [metric,setMetric]=useState<Condition['metric']|''>(source?.condition?.metric??'');
+  const [comparison,setComparison]=useState<Condition['comparison']>(source?.condition?.comparison??'gte');
+  const [threshold,setThreshold]=useState(String(source?.condition?.threshold??''));
   const [reportMemoryOptions,setReportMemoryOptions]=useState<ReportMemorySelection>(()=>source?.reportMemoryOptions??publicReportMemory()),[memoryAuthorized,setMemoryAuthorized]=useState(()=>Boolean(initial?.reportMemoryConfirmedAt||recovery?.reportMemoryConfirmed));
   const selectedStrategy = strategies.find(row => row.id === strategyId);
   const [missedPolicy,setMissedPolicy]=useState<AutomationMissedPolicy>(()=>automationMissedPolicy(source?.missedPolicy)),[previewReady,setPreviewReady]=useState(false),[pickerOpen,setPickerOpen]=useState(false);
@@ -272,7 +277,8 @@ function AutomationForm({ reportEnabled, initial, recovery, strategies, strategi
   const [conflict, setConflict] = useState(false);
   const submitted = useRef<JobInput | null>(recovery ?? null);
   useEffect(() => { onBusy(busy); return () => onBusy(false); }, [busy, onBusy]);
-  const input = (): JobInput => ({ name: name.trim(), action, prompt: prompt.trim(), symbol, interval, ...(action === 'strategy_check' ? { strategyId } : {}), schedule: { type: scheduleType, timezone, value: scheduleType === 'manual' ? '' : scheduleType === 'once' ? new Date(value).toISOString() : value.trim() }, missedPolicy, enabled, ...(action === 'market_report' ? {hostedConfirmed:confirmed,reportMemoryOptions,reportMemoryConfirmed:memoryAuthorized} : {}), ...(initial ? { expectedRevision: baseRevision } : { requestId }) });
+  const input = (): JobInput => ({ name: name.trim(), action, prompt: prompt.trim(), symbol, interval,
+    ...(action==='market_report' && metric ? {condition:{metric,comparison,threshold:Number(threshold)}} : initial?.condition?{condition:null}:{}), ...(action === 'strategy_check' ? { strategyId } : {}), schedule: { type: scheduleType, timezone, value: scheduleType === 'manual' ? '' : scheduleType === 'once' ? new Date(value).toISOString() : value.trim() }, missedPolicy, enabled, ...(action === 'market_report' ? {hostedConfirmed:confirmed,reportMemoryOptions,reportMemoryConfirmed:memoryAuthorized} : {}), ...(initial ? { expectedRevision: baseRevision } : { requestId }) });
   const changeSchedule = (type: AutomationSchedule['type']) => { setScheduleType(type); setValue(({ manual: '', once: new Date(Date.now() + 3600000).toISOString(), interval: 'PT15M', daily: '09:30', weekly: '1 09:30', cron: '0 9 * * 1-5' })[type]); };
   const submit = async (e: FormEvent) => {
     e.preventDefault(); if (busy || conflict) return; setError('');
@@ -296,6 +302,23 @@ function AutomationForm({ reportEnabled, initial, recovery, strategies, strategi
     <Field label={tr("任务名称","Task name")}><input required maxLength={120} value={name} onChange={e => setName(e.target.value)} placeholder={tr("例如：每日 BTC 行情观察","e.g. Daily BTC review")} /></Field>
     <Field label={tr("任务动作","Action")}><select aria-label={tr("任务动作","Action")} value={action} onChange={e => setAction(e.target.value as AutomationJob['action'])}>{Object.entries(actionNames).map(([key, label]) => <option disabled={!supported(key)} key={key} value={key}>{label}{supported(key)?'':tr(' · 暂停'," · Paused")}</option>)}</select></Field>
     {action === 'market_report' && <div className="form-row"><Field label={tr("交易对","Market")}><input aria-label={tr("交易对","Market")} required minLength={3} maxLength={41} list="automation-market-symbols" value={symbol} onChange={e => setSymbol(e.target.value.toUpperCase())} placeholder={tr("BTC/USDT 或 ETH/BTC","BTC/USDT or ETH/BTC")}/></Field><Field label={tr("K 线周期","Interval")}><select aria-label={tr("K 线周期","Interval")} value={interval} onChange={e => setInterval(e.target.value as Interval)}>{intervals.map(item => <option key={item}>{item}</option>)}</select></Field></div>}
+    {action==='market_report'&&reportEnabled&&<>
+      <Field label={tr('触发条件','Trigger')}><select value={metric} onChange={e=>{setMetric(e.target.value as Condition['metric']|'');setThreshold('')}}>
+        <option value="">{tr('按计划生成','Every scheduled run')}</option>
+        <option value="price">{tr('现货价格 · USDT','Spot price · USDT')}</option>
+        <option value="openInterest">{tr('OKX 永续持仓量 · 基础币','OKX perpetual OI · base asset')}</option>
+        <option value="fundingRate">{tr('OKX 预估资金费率 · 小数','OKX estimated funding · decimal')}</option>
+        <option value="delta">{tr('Binance 现货主动买卖差 · 基础币','Binance spot delta · base asset')}</option>
+      </select></Field>
+      {metric&&<>
+        <div className="form-row"><Field label={tr('比较','Compare')}><select value={comparison} onChange={e=>setComparison(e.target.value as Condition['comparison'])}>
+          <option value="gte">≥</option><option value="lte">≤</option></select></Field>
+          <Field label={tr('阈值','Threshold')}><input type="number" required step="any" value={threshold} onChange={e=>setThreshold(e.target.value)}/></Field></div>
+        <small>{tr('每次计划或手动执行检查一次，仅支持 USDT 交易对。检查消耗云端计算额度，满足条件才调用模型。','Each scheduled or manual check uses compute. USDT pairs only. Model runs only on a match.')}
+          {metric==='delta'&&tr('按最新最多 1000 笔聚合成交取样。','Uses up to 1,000 recent aggregate trades.')}
+          {metric==='fundingRate'&&tr('例如 0.0001 表示 0.01%。','0.0001 means 0.01%.')}</small>
+      </>}
+    </>}
     {action==='market_report'&&<><datalist id="automation-market-symbols">{SYMBOLS.map(item=><option key={item} value={item}/>)}</datalist><small className="muted">{tr("支持任意公开现货交易对；执行时核对实际行情来源和计价币种。","Public spot pairs only. Source and quote currency are checked when the task runs.")}</small><button type="button" className="button small" onClick={()=>setPickerOpen(value=>!value)}>{pickerOpen?tr('收起交易对目录',"Hide markets"):tr('从交易对目录选择',"Select market")}</button>{pickerOpen&&<MarketPicker current={symbol} onSelect={symbol=>{setSymbol(symbol);setPickerOpen(false)}}/>}</>}
     {action === 'strategy_check'&&!strategiesTrusted&&<p className="warning-text" role="status">{tr("关联策略列表尚未核对，暂不能提交新的策略检查任务。","Strategy list unavailable. New checks are paused.")}</p>}
     {action === 'strategy_check' && <Field label={tr("关联个人策略","Linked strategy")} hint={enabled ? tr('仅检查已确认且正在监控的策略；任务不会替你启用策略。',"Only monitored strategies are checked.") : tr('暂停任务可先关联已有策略；恢复任务前需确认并启用策略监控。',"Link a strategy now and enable monitoring before resuming.")}><select aria-label={tr("关联个人策略","Linked strategy")} required value={strategyId} onChange={e => setStrategyId(e.target.value)}><option value="">{enabled?tr('选择监控中的策略',"Select active strategy"):tr('选择已有策略',"Select strategy")}</option>{strategies.map(strategy => <option key={strategy.id} value={strategy.id} disabled={enabled && strategy.status !== 'active'}>{strategy.name} · {strategy.status === 'active' ? tr('监控中',"Monitoring") : strategy.status === 'draft' ? tr('待确认',"Pending") : tr('已暂停',"Paused")}</option>)}</select>{(enabled?!strategies.some(strategy => strategy.status === 'active'):!strategies.length) && <small className="warning-text">{enabled?tr('请先在个人策略工作室核对规则、确认并启用监控。',"Review the rules and enable monitoring in the strategy studio."):tr('还没有个人策略，请先创建并核对规则。',"Create and review a strategy first.")}</small>}</Field>}

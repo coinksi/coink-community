@@ -15,9 +15,9 @@ export const savedMarketIdentitySchema = z.object({
 }).strict().refine(v => v.id === `${v.exchange}:${v.type}:${v.exchangeSymbol}` && v.unifiedSymbol === `${v.base}/${v.quote}`
   && (v.type === 'spot' || v.quote === 'USDT' && v.exchangeSymbol === (v.exchange === 'okx' ? `${v.base}-USDT-SWAP` : `${v.base}USDT`)));
 export const savedMarketProvenanceSchema = z.object({
-  adapter: z.enum(['ccxt', 'client-snapshot']), adapterVersion: z.string().min(1).max(80), endpoint: z.string().max(2048),
+  adapter: z.enum(['ccxt', 'binance-rest', 'client-snapshot']), adapterVersion: z.string().min(1).max(80), endpoint: z.string().max(2048),
   verification: z.enum(['server-fetched', 'user-provided']), snapshotId: z.string().regex(/^[a-f0-9]{64}$/), fetchedAt: seconds,
-}).strict().refine(v => v.adapter === 'ccxt' ? v.verification === 'server-fetched' : v.verification === 'user-provided');
+}).strict().refine(v => v.adapter !== 'client-snapshot' ? v.verification === 'server-fetched' : v.verification === 'user-provided');
 export const savedMarketQualitySchema = z.object({
   status: z.enum(['live', 'partial', 'stale', 'unavailable']), mode: z.enum(['live', 'history', 'snapshot']), observedAt: seconds,
   exchangeTime: seconds.nullable(), lastCandleTime: seconds.nullable(), lastTradeTime: seconds.nullable(), candleClosed: z.boolean().nullable(),

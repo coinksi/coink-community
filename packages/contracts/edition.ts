@@ -12,7 +12,9 @@ export type ResearchRuntime = <T>(seconds:number,signal:AbortSignal,
 export type QuantInput={closes:number[];horizon:number;feeBps:number;expression?:string};
 export type QuantCompute=(input:QuantInput,signal:AbortSignal)=>Promise<unknown>;
 export interface ModelAdapter {
-  automationReports?: { enabled:()=>boolean; market:typeof import('../market-data/market.ts').getMarket };
+  automationReports?: {
+    observe?:(symbol:string,metric:import('../../shared/automation-policy.ts').ReportCondition['metric'],signal:AbortSignal)=>Promise<import('../../shared/automation-policy.ts').ReportObservation>;
+    enabled:()=>boolean; market:typeof import('../market-data/market.ts').getMarket };
   quantCompute?: QuantCompute;
   canCompute?: (req:Request)=>boolean;
   researchSteps?: () => number;

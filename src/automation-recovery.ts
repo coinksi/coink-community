@@ -1,10 +1,10 @@
 import { coinkStorage } from './storage';
 import { z } from 'zod';
-import { automationMissedPolicySchema } from '../shared/automation-policy';
+import { automationMissedPolicySchema, reportConditionSchema } from '../shared/automation-policy';
 import type { AutomationJob } from '../shared/runtime';
 import { reportMemoryOptionsSchema } from '../shared/report-memory';
 
-export type AutomationInput = Pick<AutomationJob, 'name' | 'action' | 'prompt' | 'symbol' | 'interval' | 'schedule' | 'enabled' | 'missedPolicy' | 'reportMemoryOptions'> & { strategyId?: string; requestId?: string; expectedRevision?: number; hostedConfirmed?: boolean; reportMemoryConfirmed?: boolean };
+export type AutomationInput = Pick<AutomationJob, 'name' | 'action' | 'prompt' | 'symbol' | 'interval' | 'schedule' | 'enabled' | 'missedPolicy' | 'reportMemoryOptions'> & { condition?:AutomationJob['condition']|null; strategyId?: string; requestId?: string; expectedRevision?: number; hostedConfirmed?: boolean; reportMemoryConfirmed?: boolean };
 export type PendingAutomation = AutomationInput & { requestId: string };
 export type PendingRun = { id: string; revision: number };
 const requestSchema = z.object({
@@ -12,7 +12,7 @@ const requestSchema = z.object({
   prompt: z.string().max(8000), symbol: z.string().min(1).max(41), interval: z.enum(['1m', '5m', '15m', '1h', '4h', '1d', '1w', '1M']),
   schedule: z.object({ type: z.enum(['manual', 'once', 'interval', 'daily', 'weekly', 'cron']), timezone: z.string().min(1).max(100), value: z.string().max(120) }).strict(),
   enabled: z.boolean(), missedPolicy: automationMissedPolicySchema.optional(), strategyId: z.string().uuid().optional(),
-  reportMemoryOptions: reportMemoryOptionsSchema.optional(), hostedConfirmed: z.boolean().optional(), reportMemoryConfirmed: z.boolean().optional(),
+  condition:reportConditionSchema.nullish(),reportMemoryOptions: reportMemoryOptionsSchema.optional(), hostedConfirmed: z.boolean().optional(), reportMemoryConfirmed: z.boolean().optional(),
 }).strict();
 const runSchema = z.object({ id: z.string().uuid(), revision: z.number().int().positive().max(Number.MAX_SAFE_INTEGER - 1) }).strict();
 const uuid = z.string().uuid();

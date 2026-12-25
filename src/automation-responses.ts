@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { automationMissedPolicySchema, automationMissedPolicy } from '../shared/automation-policy';
+import { reportConditionSchema,reportObservationSchema,automationMissedPolicySchema, automationMissedPolicy } from '../shared/automation-policy';
 import type { AutomationJob, AutomationRun, PersonalStrategy } from '../shared/runtime';
 import type { AutomationInput, PendingRun } from './automation-recovery';
 import { reportMemoryOptionsSchema, reportMemoryOptions } from '../shared/report-memory';
@@ -11,14 +11,14 @@ const interval = z.enum(['1m', '5m', '15m', '1h', '4h', '1d', '1w', '1M']);
 export const automationJobSchema = z.object({
   id, name: text, action: z.enum(['market_report', 'strategy_check', 'reminder']), prompt: z.string(), symbol: text, interval,
   strategyId: id.optional(), schedule: z.object({ type: z.enum(['manual', 'once', 'interval', 'daily', 'weekly', 'cron']), timezone: text, value: z.string() }),
-  missedPolicy: automationMissedPolicySchema.optional(),
+  condition:reportConditionSchema.optional(),missedPolicy: automationMissedPolicySchema.optional(),
   reportMemoryOptions: reportMemoryOptionsSchema.optional(), reportMemoryConfirmedAt: time.optional(), hostedConfirmedAt: time.optional(),
   enabled: z.boolean(), revision: z.number().int().positive().max(Number.MAX_SAFE_INTEGER - 1), nextRunAt: time.nullable(), lastRunAt: time.nullable(), createdAt: time, updatedAt: time,
 });
 export const automationRunSchema = z.object({
   id, jobId: id, jobName: text, trigger: z.enum(['manual', 'schedule']), scheduledFor: time.optional(),
   status: z.enum(['running', 'succeeded', 'failed', 'cancelled', 'interrupted', 'skipped']), createdAt: time, startedAt: time, completedAt: time.nullable(),
-  output: z.string(), reportId: id.optional(), error: z.string().optional(), jobSnapshot: automationJobSchema.optional(),
+  observation:reportObservationSchema.optional(),output: z.string(), reportId: id.optional(), error: z.string().optional(), jobSnapshot: automationJobSchema.optional(),
   personalContext: reportPersonalContextSchema.optional(),
   errorCode: z.string().regex(/^[a-z][a-z0-9_]{0,99}$/).optional(), errorStatus: z.number().int().min(400).max(599).optional(),
   retryAfterSeconds: z.number().int().nonnegative().max(366 * 86400).optional(),
@@ -52,6 +52,7 @@ export function readAutomationStrategies(value: unknown): { strategies: Automati
 const scheduleValue = (schedule: AutomationJob['schedule']) => schedule.type === 'once' && Number.isFinite(Date.parse(schedule.value)) ? new Date(schedule.value).toISOString() : schedule.value.trim();
 function sameInput(job: AutomationJob, input: AutomationInput) {
   return job.name === input.name.trim() && job.action === input.action && job.prompt === input.prompt.trim()
+    && JSON.stringify(job.condition)===JSON.stringify(input.condition??undefined)
     && job.symbol === input.symbol.trim().toUpperCase() && job.interval === input.interval && job.enabled === input.enabled
     && JSON.stringify(automationMissedPolicy(job.missedPolicy)) === JSON.stringify(automationMissedPolicy(input.missedPolicy))
     && (input.action !== 'market_report' || JSON.stringify(reportMemoryOptions(job.reportMemoryOptions)) === JSON.stringify(reportMemoryOptions(input.reportMemoryOptions)))
