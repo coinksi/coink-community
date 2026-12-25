@@ -47,11 +47,13 @@ function quote(value: unknown): XQuote | undefined {
 /** Keeps only what the column renders. Nothing from upstream is trusted as markup or as a link. */
 export function xPost(value: unknown, account: string): XPost | undefined {
   const s = row(value), author = row(s.author), id = digits(s.id), handle = text(author.screen_name, 15);
-  const seconds = typeof s.created_timestamp === 'number' ? s.created_timestamp : NaN;
-  if (!id || !xHandle.test(handle) || !(seconds > 0) || !Number.isFinite(seconds)) return;
+  if (!id || !xHandle.test(handle) || typeof s.created_timestamp !== 'number') return;
+  // Validate the rounded milliseconds used by the timeline's ISO date and poll cursor.
+  const time = Math.round(s.created_timestamp * 1000);
+  if (!(time > 0 && time <= 8_640_000_000_000_000)) return;
   const body = text(s.text, 4000);
   return {
-    id, url: statusUrl(handle, id), text: body, time: Math.round(seconds * 1000), account,
+    id, url: statusUrl(handle, id), text: body, time, account,
     author: { handle, name: text(author.name, 80), avatar: twimg(author.avatar_url) },
     media: media(s.media), quote: quote(s.quote),
     isReply: !!s.replying_to, isRepost: !!s.reposted_by,
@@ -89,8 +91,8 @@ export const withReplies = (fails: number) => !(fails > 0 && fails % 2 === 1);
 
 type State = {
   handle: string; id: string; idAt: number; name: string; avatar: string;
-  fails: number; resolveFails: number; nextAt: number; fetchedAt: number; lastOk: number; kind: XKind;
-  newestSec: number; baseline: boolean; lastPostAt: number; touched: number;
+  fails: number; resolveFails: number; nextAt: number; lastOk: number; kind: XKind;
+  newestSec: number; lastPostAt: number; touched: number;
   /** Round trip of the most recent request that got a response, and when it finished. */
   rtt: number | null; rttAt: number;
   posts: Map<string, XPost>; job?: Promise<void>;
@@ -142,8 +144,8 @@ export class XService {
         const idle = [...this.accounts.values()].filter(v => !v.job).sort((a, b) => a.touched - b.touched)[0];
         if (idle) this.accounts.delete(idle.handle);
       }
-      s = { handle: key, id: '', idAt: 0, name: '', avatar: '', fails: 0, resolveFails: 0, nextAt: 0, fetchedAt: 0, lastOk: 0,
-        kind: 'pending', newestSec: 0, baseline: false, lastPostAt: 0, touched: 0, rtt: null, rttAt: 0, posts: new Map() };
+      s = { handle: key, id: '', idAt: 0, name: '', avatar: '', fails: 0, resolveFails: 0, nextAt: 0, lastOk: 0,
+        kind: 'pending', newestSec: 0, lastPostAt: 0, touched: 0, rtt: null, rttAt: 0, posts: new Map() };
       this.accounts.set(key, s);
     }
     s.touched = this.clock();
@@ -151,7 +153,7 @@ export class XService {
   }
   private refresh(s: State) {
     const now = this.clock();
-    if (now < s.nextAt || (s.fetchedAt && now - s.fetchedAt < ttl)) return s.job;
+    if (now < s.nextAt || (s.lastOk && now - s.lastOk < ttl)) return s.job;
     return s.job ??= this.slot(() => this.step(s)).finally(() => { s.job = undefined; });
   }
   private async slot<T>(work: () => Promise<T>) {
@@ -207,13 +209,13 @@ export class XService {
     }
     const query = new URLSearchParams({ count: '20' });
     if (withReplies(s.fails)) query.set('with_replies', 'true');
-    if (s.baseline && s.newestSec) query.set('since', String(s.newestSec));
+    if (s.newestSec) query.set('since', String(s.newestSec));
     const got = this.timed(s, await this.call(`/2/profile/id:${s.id}/statuses?${query}`));
     if (got.kind === 'none' || got.kind === 'ok') {
       const results = got.kind === 'ok' && Array.isArray(got.body.results) ? got.body.results : [];
       if (got.kind === 'ok' && !Array.isArray(got.body.results)) return this.fail(s, 'format');
       this.accept(s, results, now);
-      Object.assign(s, { fails: 0, resolveFails: 0, nextAt: 0, fetchedAt: this.clock(), kind: got.kind });
+      Object.assign(s, { fails: 0, resolveFails: 0, nextAt: 0, lastOk: this.clock(), kind: got.kind });
       return;
     }
     this.fail(s, got.kind, got.retry);
@@ -227,7 +229,5 @@ export class XService {
     if (s.posts.size > keep) {
       for (const p of [...s.posts.values()].sort((a, b) => b.time - a.time).slice(keep)) s.posts.delete(p.id);
     }
-    s.baseline = true;
-    s.lastOk = this.clock();
   }
 }

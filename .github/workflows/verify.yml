@@ -49,5 +49,5 @@ jobs:
         run: |
           export COINK_BROWSER_DEPS="$RUNNER_TEMP/browser"
           npm install --prefix "$COINK_BROWSER_DEPS" --no-audit --no-fund playwright@1.66.1
-          "$COINK_BROWSER_DEPS/node_modules/.bin/playwright" install --with-deps chromium
+          "$COINK_BROWSER_DEPS/node_modules/.bin/playwright" install --with-deps --only-shell chromium
           node scripts/browser-check.mjs
