@@ -1,4 +1,5 @@
 import type { Application } from 'express';
+import {createHash} from 'node:crypto';
 import { z } from 'zod';
 import { compareSessions, summarizeSession, sessionSearchSections } from '../shared/sessions.ts';
 import { matchesResearchSearch, isResearchDate, inResearchDateRange } from '../shared/research-search.ts';
@@ -60,6 +61,13 @@ export function attachSessionRoutes(app: Application, store: Store) {
   app.get('/api/sessions/:id', (request, response) => {
     const id = z.string().uuid().parse(request.params.id), session = store.data.sessions.find(item => item.id === id);
     if (!session) { response.status(404).json({ error: '分析记录不存在，可能已被删除。' }); return; }
+    response.setHeader('Cache-Control','private, no-store');
+    const digest=request.get('X-Coink-Session-Digest');
+    if(digest && /^[a-f0-9]{64}$/.test(digest) && createHash('sha256').update(JSON.stringify(session)).digest('hex')===digest){
+      response.setHeader('X-Coink-Session-Digest',digest);
+      response.status(204).end();
+      return;
+    }
     response.json(session);
   });
   app.patch('/api/sessions/:id', (request, response) => {

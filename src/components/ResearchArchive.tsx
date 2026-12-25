@@ -1,4 +1,5 @@
 import {useEffect,useState} from 'react';
+import {cacheEnabled,setCacheEnabled} from '../../packages/local-storage/session-cache';
 import {automaticCopies,deleteCopy,importCopy,listCopies,saveCopy,setAutomaticCopies,syncCopies,type ResearchCopy} from '../../packages/local-storage/research-archive';
 import {useText} from '../language';
 import {api,download} from '../api';
@@ -18,9 +19,10 @@ export function ResearchArchive(){
   const t=useText();
   const [rows,setRows]=useState<ResearchCopy[]>([]);
   const [enabled,setEnabled]=useState(false);
+  const [cache,setCache]=useState(cacheEnabled);
   const [failed,setFailed]=useState(false);
   const [busy,setBusy]=useState(false);
-  useEffect(()=>onStorageScopeChange(()=>{setRows([]);setEnabled(false)}),[]);
+  useEffect(()=>onStorageScopeChange(()=>{setRows([]);setEnabled(false);setCache(cacheEnabled())}),[]);
   async function update(action:()=>Promise<ResearchCopy[]>) {
     const version=storageScopeVersion();
     setFailed(false);setBusy(true);
@@ -32,6 +34,11 @@ export function ResearchArchive(){
   }
   return <details onToggle={e=>{if(e.currentTarget.open) void update(listCopies)}}>
     <summary>{t('本机研究副本','Local research copies')}</summary>
+    <label><input type="checkbox" checked={cache} disabled={busy} onChange={event=>{
+      const value=event.target.checked;
+      void update(async()=>{await setCacheEnabled(value);setCache(cacheEnabled());return listCopies()});
+    }}/>{t('本机缓存最近打开的 10 个普通研究对话，含提问。打开时联网核对版本，关闭此项清空缓存。',
+      'Cache up to 10 standard conversations including questions. Validate online when opening. Disable to clear.')}</label>
     <label><input type="checkbox" disabled={busy} checked={enabled} onChange={e=>{
       try {setAutomaticCopies(e.target.checked);setEnabled(e.target.checked)} catch {setFailed(true)}
     }}/>{t('在此浏览器保留最近 50 份普通研究的正文与证据索引','Keep the latest 50 standard answers and evidence indexes in this browser')}</label>

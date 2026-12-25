@@ -93,6 +93,7 @@ import {agentRecord,agentChallenge,type AgentChallenge} from '../shared/agent';
 import {challenge,type Challenge} from '../shared/study-inspection';
 import {validStudy,studyDelta,studyRunMs,researchProfile,type StudyDelta} from '../shared/market-study';
 import {automaticCopies,saveCopy} from '../packages/local-storage/research-archive';
+import {cacheEnabled,cacheSession,localSession} from '../packages/local-storage/session-cache';
 import {researchBudgets} from '../packages/ai-research/execution-budget';
 import {validDeskReview} from '../shared/desk-review';
 export type AnalysisEvent = { tools?:{label:string;source:string;ms:number;state:string;params?:string;result?:string;at?:number;reused?:boolean}[]; agentRead?:AgentChallenge; challenge?:Challenge; teaching?: import('../shared/analysis-request').TeachingResult; type: 'status' | 'chart' | 'result' | 'error' | 'heartbeat' | 'study-delta' | 'study-read' | 'agent-read'; delta?:StudyDelta; requestId: string; stage?: string; text?: string; chart?: import('../shared/chart').ChartState; sessionId?: string; message?: Message; analysis?: Analysis; error?: string; diagnosticId?: string; recovered?: boolean };
@@ -293,8 +294,15 @@ export async function api<T = any>(path:string, options:RequestInit = {}):Promis
   const changesAuthentication = authenticationPaths.has(path) && method !== 'GET';
   if (changesAuthentication) authenticationChanges++;
   try {
-    const response = await fetch('/api'+path,{...options,signal,headers:requestHeaders(options.headers)});
+    const headers=requestHeaders(options.headers);
+    const id=/^\/sessions\/([a-f0-9-]{36})$/i.exec(path)?.[1];
+    const cached=id && method==='GET' && cacheEnabled()?await localSession(id).catch(()=>undefined):undefined;
     requireCurrentScope(version);
+    if(cached)headers.set('X-Coink-Session-Digest',cached.digest);
+    const response = await fetch('/api'+path,{...options,signal,headers});
+    requireCurrentScope(version);
+    if(cached && response.status===204 && response.headers.get('X-Coink-Session-Digest')===cached.digest)return cached.session;
+    if(id && (response.status===404 || method==='DELETE'&&response.ok))void cacheSession(id).catch(()=>{});
     let data: any; try {data=await response.json();} catch (cause) {if(signal.aborted)throw signal.reason;throw new ApiError(`服务响应异常 (${response.status})`,response.status,{});}
     requireCurrentScope(version);
     signal.throwIfAborted();
@@ -303,6 +311,7 @@ export async function api<T = any>(path:string, options:RequestInit = {}):Promis
       reportAccountChange(response.status, data);
       throw new ApiError(withDiagnostic(data.error?.message || data.error || data.message || `请求失败 (${response.status})`, data), response.status, data);
     }
+    if(id && method==='GET')void cacheSession(id,data).catch(()=>{});
     return data;
   } catch (cause) {
     requireCurrentScope(version);
