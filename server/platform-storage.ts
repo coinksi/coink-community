@@ -14,8 +14,18 @@ export type SyncDatabase = {
   transactionSync?<T>(action: () => T): T;
 };
 export type PlatformFiles = Pick<typeof nativeFs, 'mkdirSync' | 'readFileSync' | 'writeFileSync' | 'renameSync' | 'chmodSync' | 'rmSync'>;
-export type PlatformStorage = { files: PlatformFiles; openDatabase(path: string): SyncDatabase };
+export type PlatformStorage = {
+  files: PlatformFiles;
+  openDatabase(path: string): SyncDatabase;
+  replaceTextSync?:(path:string,value:string)=>void;
+};
 const storage = new AsyncLocalStorage<PlatformStorage>();
+export function replacePlatformText(path:string,value:string){
+  const provider=storage.getStore();
+  if(!provider?.replaceTextSync)return false;
+  provider.replaceTextSync(path,value);
+  return true;
+}
 
 /** Bind a durable implementation to one request; local editions retain native storage. */
 export const withPlatformStorage = <T>(provider: PlatformStorage, action: () => T): T => storage.run(provider, action);
