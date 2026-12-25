@@ -74,7 +74,7 @@ function begin(start:Start,discard:()=>void,reviewGraph?:ReviewGraph,send?:Worke
       emit(data){
         if(correction)return;
         notices.push({type:'delta',data});
-        flush??=setTimeout(()=>{flush=undefined;if(notices.length)wake.resolve()},120);
+        flush??=setTimeout(()=>{flush=undefined;if(notices.length)wake.resolve()},start.fileTransfer?750:120);
       },
       async dispatch({body,maxOutputTokens,final,signal:callSignal},consume){
         const inputBytes=Buffer.byteLength(body);
@@ -178,8 +178,10 @@ export function createResearchWorker(reviewGraph?:ReviewGraph,send?:WorkerSend,n
 }
 
 /** Mount only behind an authenticated, tenant-isolated transport. */
-export function attachResearchWorker(app:Application,reviewGraph?:ReviewGraph,send?:WorkerSend,news?:WorkerNews) {
-  const exchange=createResearchWorker(reviewGraph,send,news);
+export function attachResearchWorker(app:Application,reviewGraph?:ReviewGraph,send?:WorkerSend,news?:WorkerNews,
+  wrap?:(worker:ReturnType<typeof createResearchWorker>)=>ReturnType<typeof createResearchWorker>) {
+  const worker=createResearchWorker(reviewGraph,send,news);
+  const exchange=wrap?wrap(worker):worker;
   app.post('/runtime/exchange',express.json({limit:'12mb'}),async(req,res)=>{
     try {
       const batch=await exchange(req.body);

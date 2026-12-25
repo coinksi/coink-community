@@ -18,6 +18,7 @@ export type RuntimeResult={agent:AgentRecord;content:string;analysis?:Analysis};
 export type Start=Pick<Investigation,'input'|'question'|'resume'|'session'|'runId'|'stepLimit'> & {
   model:string;limits:ReturnType<typeof studyLimits>;directory?:ReturnType<NonNullable<Investigation['directory']>>;
   paid:boolean;timeMs:number;
+  fileTransfer?:boolean;
   direct?:{baseUrl:string;effort?:StudyEffort;budget:AgentBudget};
 };
 export type Action =
@@ -37,7 +38,7 @@ export type Notice = {type:'progress';args:Parameters<Investigation['progress']>
   | {type:'delta';data:Parameters<Investigation['send']>[0]} | {type:'checkpoint';items:string[]};
 export type Reply={seq:number;data?:unknown;failed?:boolean};
 export type Packet={id:string;turn:number;start?:Start;replies?:Reply[];cancel?:boolean};
-export type Batch={id:string;turn:number;notices:Notice[];requests:{seq:number;action:Action}[];result?:RuntimeResult;failed?:boolean};
+export type Batch={id:string;turn:number;notices:Notice[];requests:{seq:number;action:Action}[];result?:RuntimeResult;failed?:boolean;preview?:unknown};
 export type ModelReply={chunks:ModelChunk[];calls:number;last:boolean};
 export type ProviderCounts={prompt_tokens?:number;completion_tokens?:number;input_tokens?:number;output_tokens?:number;
   total_tokens?:number;prompt_cache_hit_tokens?:number;cache_creation_input_tokens?:number;cache_write_tokens?:number};
@@ -122,6 +123,7 @@ export async function remoteInvestigation(p:Investigation,runtime:ResearchRuntim
       const batch=await exchange(packet,stop) as Batch;
       if(batch.id!==id || batch.turn!==turn || batch.failed) throw Error('远程研究中断，请核对本次请求记录');
       turn++;
+      if(endpoint && batch.preview)record.firstMs??=Date.now()-record.at;
       for(const {seq} of batch.requests){
         if(!Number.isSafeInteger(seq)||seq<1||seen.has(seq)) throw Error('Duplicate research action');
         seen.add(seq);
@@ -150,7 +152,7 @@ export async function remoteInvestigation(p:Investigation,runtime:ResearchRuntim
         record.calls++;
         const stop=lease.signal??signal;
         let batch=await receive([{seq,data:{id:lease.receipt.id}}],stop);
-        while(!batch.requests.length && !batch.result && batch.notices.length) batch=await receive([],stop);
+        while(!batch.requests.length && !batch.result && (batch.notices.length || batch.preview)) batch=await receive([],stop);
         const reply=batch.requests[0],receipt=reply?.action;
         if(batch.result || batch.requests.length!==1 || receipt?.op!=='usage' || receipt.id!==lease.receipt.id || receipt.interrupted ||
           !Number.isInteger(receipt.status) || receipt.status<100 || receipt.status>599) throw Error('Missing worker receipt');

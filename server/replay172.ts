@@ -31,8 +31,11 @@ export function replay172(controller: AbortController, point: StudyCheckpoint, p
     if (delta && (delta.role !== 'lead' || !['answer', 'discard'].includes(delta.channel))) return;
     const line = JSON.stringify({ type, ...payload, requestId, seq: ++seq });
     if (type !== 'result' && type !== 'error') {
-      frames.push({ seq, line });
-      bytes += line.length;
+      // Single-use transport credentials belong to the active connection only.
+      const replay = type==='study-file' || 'upload' in payload
+        ? JSON.stringify({type:'heartbeat',requestId,seq}) : line;
+      frames.push({ seq, line:replay });
+      bytes += replay.length;
       while (bytes > 1500000 && frames.length > 1) bytes -= frames.shift()!.line.length;
       if (delta && !point.restricted) point.answer = delta.channel === 'discard' ? '' : (point.answer + delta.text).slice(0, 24000);
       if (type === 'status' || type === 'heartbeat' || delta) saveProgress();
@@ -42,6 +45,11 @@ export function replay172(controller: AbortController, point: StudyCheckpoint, p
   return {
     append,
     restrict,
+    draft(answer:string){
+      if(point.restricted)return;
+      point.answer=answer.slice(0,24000);
+      saveProgress();
+    },
     checkpoint(items: string[]) {
       if (point.restricted) return;
       point.evidence = items.slice();

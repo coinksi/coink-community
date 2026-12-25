@@ -633,6 +633,7 @@ export function createApp(store = new Store(), _legacyExchangeDeps: unknown = {}
       store.save();
       if(agent){
         checkResearch();
+        if(task && req.get('X-CoinK-Research-Files')==='1')edition?.researchEvents?.(agentStart,emit,task.draft);
         const session:Session=existingSession??{id:sessionId,title:newSessionTitle(input.symbol,input.interval,'CoinK AI',originalMessage),symbol:input.symbol,interval:input.interval,method:input.method,createdAt:now(),updatedAt:now(),messages:[]};
         const settings=edition?hostedRuntimeSettings(store.data.settings):{...store.data.settings};
         if(!agent.preferences.modelId)requireAnalysisModel(settings);
