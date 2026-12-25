@@ -49,6 +49,8 @@ for (const bytes of [LIMIT-1, LIMIT, LIMIT+1, 18*1024**2, 24*1024**2]) {
 }
 for (const bytes of [3072,8000,24000]) for (const reverse of [false,true]) {
   test(`one atomic notification per reminder; free=${bytes}, reversed=${reverse}`, async t => {
+    const now = Date.UTC(2026, 11, 22, 12);
+    t.mock.timers.enable({apis:['Date'], now});
     const path=fixture(t), s=new Store(path);
     const jobs=[reminder('long',4000),reminder('short',10)];
     s.data.automations=reverse ? jobs.reverse() : jobs;
@@ -64,7 +66,7 @@ for (const bytes of [3072,8000,24000]) for (const reverse of [false,true]) {
     assert.ok(result.automationRuns.every(run=>run.status==='succeeded'));
     const retries=runtime.status().storageRetries;
     assert.deepEqual(retries.map(r=>r.id),bytes===24000?[]:['long']);
-    assert.ok(retries.every(r=>r.at>Date.now()/1000));
+    for (const retry of retries) assert.equal(retry.at, now / 1000 + 30);
   });
 }
 function failRename<T>(action:()=>T) {
