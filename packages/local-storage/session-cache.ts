@@ -1,4 +1,5 @@
 import type {Session} from '../../shared/types';
+import {ordinarySession} from '../../shared/research-copy';
 import {getScopedItem,isGuestWorkspace,scopedStorageKey,setScopedItem,storageScopeVersion} from './storage';
 
 const preference='coink:local-conversations';
@@ -64,13 +65,7 @@ export async function localSession(id:string){
 }
 export async function cacheSession(id:string,session?:Session){
   if(!cacheEnabled())return;
-  if(session?.id===id && !session.instructionState && session.messages.length && session.messages.every(message=>{
-    if(message.attachment || message.analysis || message.study || message.teaching || message.review)return false;
-    if(message.role==='user')return !message.agent;
-    const agent=message.agent;
-    return agent?.status==='completed' && agent.sessionId===id && !agent.external && !agent.offer &&
-      !agent.tools.some(tool=>/paid|data_source/.test(tool.name));
-  })){
+  if(session?.id===id && ordinarySession(session)){
     const body=JSON.stringify(session);
     if(body.length<=2000000)return access(id,'save',body);
   }

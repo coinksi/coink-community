@@ -9,6 +9,33 @@ export const archive=z.object({
   evidence:z.array(z.object({id:z.string().regex(/^e[0-9]+$/),name:z.string().max(80),source:z.string().max(200),at:z.number().int().positive()}).strict()).max(200),
 }).strict();
 export type ResearchCopy=z.infer<typeof archive>;
+
+export function ordinarySession(session:Session){
+  return !session.instructionState && session.messages.length>0 && session.messages.every(message=>{
+    if(message.attachment || message.analysis || message.study || message.teaching || message.review || message.contextBoundary)return false;
+    if(message.role==='user')return !message.agent;
+    const agent=message.agent;
+    return agent?.status==='completed' && agent.sessionId===session.id && !agent.external && !agent.offer &&
+      !agent.tools.some(tool=>/paid|data_source/.test(tool.name));
+  });
+}
+
+const time=z.number().int().positive().max(8640000000000);
+export const transcript=z.object({
+  id:z.string().uuid(),title:z.string().max(512),updatedAt:time,
+  messages:z.array(z.object({role:z.enum(['user','assistant']),content:z.string().max(160000),createdAt:time}).strict()).min(1),
+}).strict();
+export type Transcript=z.infer<typeof transcript>;
+export const historyKey=z.object({id:z.string().uuid(),digest:z.string().regex(/^[a-f0-9]{64}$/)}).strict();
+export const historyRequest=z.object({items:z.array(historyKey).min(1).max(25).optional()}).strict();
+export const historyIndex=z.object({items:z.array(historyKey),excluded:z.number().int().nonnegative()}).strict();
+
+export function projectTranscript(session:Session){
+  if(!ordinarySession(session))return;
+  const {id,title,updatedAt}=session;
+  const messages=session.messages.map(({role,content,createdAt})=>({role,content,createdAt}));
+  return transcript.safeParse({id,title,updatedAt,messages}).data;
+}
 export function projectResearch(agent:AgentRecord,content:string) {
   if (agent.external || agent.offer || agent.tools.some(t=>/paid|data_source/.test(t.name))) return;
   const {requestId,sessionId,symbol,interval,model,at}=agent;

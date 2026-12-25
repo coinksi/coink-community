@@ -1,5 +1,7 @@
 import {useEffect,useState} from 'react';
 import {cacheEnabled,setCacheEnabled} from '../../packages/local-storage/session-cache';
+import {listHistory,updateHistory} from '../../packages/local-storage/history-mirror';
+import type {Transcript} from '../../shared/research-copy';
 import {automaticCopies,deleteCopy,importCopy,listCopies,saveCopy,setAutomaticCopies,syncCopies,type ResearchCopy} from '../../packages/local-storage/research-archive';
 import {useText} from '../language';
 import {api,download} from '../api';
@@ -13,6 +15,47 @@ export function SaveResearch({agent,content}:{agent:AgentRecord;content:string})
   return <button type="button" onClick={()=>{
     saveCopy(agent,content).then(()=>setStatus(t('本机已保存','Saved locally')),()=>setStatus(t('本机保存失败，重试','Retry local save')));
   }}>{status||t('保存到本机','Save locally')}</button>;
+}
+
+function LocalHistory(){
+  const t=useText();
+  const [rows,setRows]=useState<Transcript[]>([]);
+  const [busy,setBusy]=useState(false);
+  const [message,setMessage]=useState('');
+  const [limit,setLimit]=useState(12);
+  useEffect(()=>onStorageScopeChange(()=>{setRows([]);setMessage('');setLimit(12)}),[]);
+  async function run(action:'open'|'sync'|'clear'){
+    const version=storageScopeVersion();
+    setBusy(true);
+    setMessage('');
+    try{
+      const result=action==='open'?{rows:await listHistory(),changed:0,removed:0,excluded:0}:
+        await updateHistory(action==='clear'?undefined:items=>api('/sessions/history',{method:'POST',body:JSON.stringify({items})}));
+      if(version!==storageScopeVersion())return;
+      setRows(result.rows);
+      setLimit(12);
+      if(action==='sync')setMessage(t('更新 '+result.changed+'，移除 '+result.removed+'，排除 '+result.excluded,
+        'Updated '+result.changed+', removed '+result.removed+', excluded '+result.excluded));
+    }catch{
+      if(version===storageScopeVersion())setMessage(t('请核对网络与本机存储权限后重试。','Check connectivity and storage permissions, then retry.'));
+    }finally{setBusy(false)}
+  }
+  return <details onToggle={event=>{if(event.currentTarget.open)void run('open')}}>
+    <summary>{t('本机对话记录','Local transcripts')}</summary>
+    <small>{t('打开时只读本机。手动同步所有普通对话的提问与回答，跟随账户中的修改和删除。含附件、专属资料或指令的会话会跳过。',
+      'Read locally. Manual sync mirrors questions, answers, edits and deletions. Sessions with attachments, restricted data or instructions are skipped.')}</small>
+    <button type="button" disabled={busy} onClick={()=>void run('sync')}>{t('同步对话','Sync transcripts')} ({rows.length})</button>
+    {!!rows.length&&<button type="button" disabled={busy} onClick={()=>void run('clear')}>{t('清空本机对话记录','Clear local transcripts')}</button>}
+    <p role="status">{busy?t('处理中…','Working…'):message}</p>
+    {rows.slice(0,limit).map(row=><details key={row.id}>
+      <summary>{row.title} · {new Date(row.updatedAt*1000).toLocaleString()}</summary>
+      {row.messages.map((message,i)=><p key={i} style={{whiteSpace:'pre-wrap'}}>
+        <b>{message.role==='user'?t('我','Me'):'CoinK'}</b> · {message.content}
+      </p>)}
+      <button type="button" onClick={()=>download('CoinK-'+row.id+'.json',JSON.stringify(row,null,2),'application/json')}>{t('导出','Export')}</button>
+    </details>)}
+    {limit<rows.length&&<button type="button" onClick={()=>setLimit(limit+12)}>{t('查看更多','Show more')}</button>}
+  </details>;
 }
 
 export function ResearchArchive(){
@@ -34,6 +77,7 @@ export function ResearchArchive(){
   }
   return <details onToggle={e=>{if(e.currentTarget.open) void update(listCopies)}}>
     <summary>{t('本机研究副本','Local research copies')}</summary>
+    <LocalHistory/>
     <label><input type="checkbox" checked={cache} disabled={busy} onChange={event=>{
       const value=event.target.checked;
       void update(async()=>{await setCacheEnabled(value);setCache(cacheEnabled());return listCopies()});

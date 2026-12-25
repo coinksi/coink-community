@@ -1,7 +1,24 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {missingCopies} from '../../shared/research-copy.ts';
+import {missingCopies,projectTranscript} from '../../shared/research-copy.ts';
 import type {Session} from '../../shared/types.ts';
+
+test('history projects plain text only and excludes entire mixed or scoped conversations',()=>{
+  const id=crypto.randomUUID();
+  const agent={status:'completed',sessionId:id,tools:[],evidence:[{data:'private'}]};
+  const source={id,title:'Example',updatedAt:2,messages:[{role:'user',content:'question',createdAt:1},
+    {role:'assistant',content:'answer',createdAt:2,agent}]} as unknown as Session;
+  const row=projectTranscript(source)!;
+  assert.equal(row.messages.length,2);
+  assert.deepEqual(row.messages[1],{role:'assistant',content:'answer',createdAt:2});
+  for(const patch of [{tools:[{name:'query_data_source'}]},{external:true},{offer:{}},{sessionId:crypto.randomUUID()},{status:'partial'}]){
+    const other=structuredClone(source);
+    Object.assign(other.messages[1].agent!,patch);
+    assert.equal(projectTranscript(other),undefined);
+  }
+  source.messages[0].contextBoundary='scoped-instructions-v1';
+  assert.equal(projectTranscript(source),undefined);
+});
 
 test('copy sync returns only missing standard answers in the current session scope',()=>{
   const id=crypto.randomUUID();

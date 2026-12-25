@@ -6,7 +6,7 @@ import { matchesResearchSearch, isResearchDate, inResearchDateRange } from '../s
 import type { Store } from './store.ts';
 import { instructionTextSchema } from '../shared/instruction-scope.ts';
 import { readSessionInstructions } from './instruction-scope.ts';
-import {missingCopies,syncInput} from '../shared/research-copy.ts';
+import {historyRequest,missingCopies,projectTranscript,syncInput,type Transcript} from '../shared/research-copy.ts';
 
 const revision = z.number().int().nonnegative();
 const querySchema = z.object({
@@ -22,6 +22,35 @@ const patchSchema = z.object({
 const deleteSchema = z.object({ expectedRevision: revision, expectedUpdatedAt: z.number().int().positive(), expectedMessageCount: revision }).strict();
 
 export function attachSessionRoutes(app: Application, store: Store) {
+  app.post('/api/sessions/history', (request,response)=>{
+    response.set('Cache-Control','private, no-store');
+    const {items}=historyRequest.parse(request.body);
+    const sessions=store.data.sessions;
+    const digest=(row:Transcript)=>createHash('sha256').update(JSON.stringify(row)).digest('hex');
+    if(!items){
+      const index=sessions.flatMap(session=>{
+        const row=projectTranscript(session);
+        return row?[{id:row.id,digest:digest(row)}]:[];
+      });
+      response.json({items:index,excluded:sessions.length-index.length});
+      return;
+    }
+    const byId=new Map(sessions.map(session=>[session.id,session]));
+    const rows:Transcript[]=[];
+    let bytes=0;
+    for(const item of items){
+      const session=byId.get(item.id);
+      const row=session && projectTranscript(session);
+      if(!row || digest(row)!==item.digest){
+        response.status(409).json({error:'会话已变更，请再次同步。'});
+        return;
+      }
+      bytes+=Buffer.byteLength(JSON.stringify(row));
+      if(rows.length && bytes>1024*1024)break;
+      rows.push(row);
+    }
+    response.json(rows);
+  });
   app.post('/api/sessions/copies', (request,response)=>{
     const {known}=syncInput.parse(request.body);
     response.set('Cache-Control','private, no-store').json(missingCopies(store.data.sessions,known));
