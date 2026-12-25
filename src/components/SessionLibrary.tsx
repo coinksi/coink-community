@@ -20,13 +20,17 @@ export default function SessionLibrary({ onOpen, onChanged, onRemoved, onNew, to
   const [query, setQuery] = useState(''), [symbol, setSymbol] = useState(''), [method, setMethod] = useState(''), [pinned, setPinned] = useState(false);
   const [interval, setInterval] = useState(''), [from, setFrom] = useState(''), [to, setTo] = useState('');
   const exporting = usePrivateResearchExport();
+  const [retention, setRetention] = useState<24 | 168>();
   const [page, setPage] = useState(1), [revision, setRevision] = useState(0), [busy, setBusy] = useState('');
   const [editing, setEditing] = useState<SessionSummary | null>(null), [removing, setRemoving] = useState<SessionSummary | null>(null);
   useEffect(() => {
     const controller = new AbortController(); setLoading(true); setError('');
     const timer = setTimeout(() => {
       const params = new URLSearchParams({ query, symbol, method, interval, from, to, page: String(page), pageSize: '30', ...(pinned ? { pinned: 'true' } : {}) });
-      void api(`/sessions?${params}`, { signal: controller.signal }).then(value => readAnalysisRecords(value, { query, symbol, method, interval, from, to, pinned, page, pageSize: 30 })).then(value => {
+      void api(`/sessions?${params}`, { signal: controller.signal }).then(({retentionHours, ...value}) => {
+        if (!controller.signal.aborted) setRetention(retentionHours === 24 || retentionHours === 168 ? retentionHours : undefined);
+        return readAnalysisRecords(value, { query, symbol, method, interval, from, to, pinned, page, pageSize: 30 });
+      }).then(value => {
         if (!controller.signal.aborted) setResult(value);
       }).catch(cause => { if (!controller.signal.aborted) setError((cause as Error).message); })
         .finally(() => { if (!controller.signal.aborted) setLoading(false); });
@@ -52,6 +56,10 @@ export default function SessionLibrary({ onOpen, onChanged, onRemoved, onNew, to
   };
   return <div className="management-page session-library">
     <div className="page-heading"><div><h1>{text('分析记录', 'Analysis history')}</h1><p>{text('搜索完整对话，继续研究，或导出对话与图形快照。', 'Search full conversations, resume your research, or export conversations and chart snapshots.')}</p></div><button className="button primary" onClick={onNew}><History size={14} />{text('新建分析', 'New analysis')}</button></div>
+    {retention && <p className="muted">{text(
+      '云端新对话在最后一次分析后保留' + (retention === 168 ? ' 7 天' : ' 24 小时') + '，收藏和置顶也会到期。请在到期前导出 MD 或 JSON。',
+      'New cloud conversations expire ' + (retention === 168 ? '7 days' : '24 hours') + ' after the last analysis, including favorites and pins. Export MD or JSON before expiry.'
+    )}</p>}
     <div className="session-filters">
       <label className="search-field"><Search size={15} /><input aria-label={text('搜索分析记录', 'Search analysis history')} value={query} maxLength={200} placeholder={text('币种、周期、日期或正文关键词，用空格组合', 'Enter symbols, intervals, dates, or keywords separated by spaces')} onChange={event => { setQuery(event.target.value); setPage(1); }} /></label>
       <select aria-label={text('按交易对筛选分析记录', 'Filter by trading pair')} value={symbol} onChange={event => { setSymbol(event.target.value); setPage(1); }}><option value="">{text('全部交易对', 'All trading pairs')}</option>{result?.facets.symbols.map(value => <option key={value}>{value}</option>)}</select>
