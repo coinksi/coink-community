@@ -211,6 +211,12 @@ export class Store {
     this.retain(entry, true); entry.mutable ||= mutable;
     return entry;
   }
+  // A storage adapter can invalidate an expired snapshot between requests.
+  // Never detach the live objects of a running analysis or scheduled job.
+  invalidateWorkspace(id: string) {
+    if (this.tenantData.get(id)?.active) this.busy();
+    this.tenantData.delete(id);
+  }
   cacheStats() {
     return { entries: this.tenantData.size, serializedBytes: this.bytes(), maxEntries: this.maxEntries,
       maxSerializedBytes: this.maxSerializedBytes, activeUses: [...this.tenantData.values()].reduce((sum, entry) => sum + entry.active, 0),
