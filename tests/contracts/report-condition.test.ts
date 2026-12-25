@@ -36,5 +36,18 @@ test('scheduled observations miss without calling the model and resume at the ne
     const matched=await runtime.executeJob(job,'manual');
     assert.equal(matched.observation?.value,2);
     assert.equal(matched.errorCode,'research_model_required');
+    job.condition={...condition,oncePerMatch:true};
+    job.conditionLatched=true;
+    const duplicate=await runtime.executeJob(job,'schedule',now);
+    assert.equal(duplicate.status,'skipped');
+    assert.match(duplicate.error!,/条件持续满足/);
+    assert.equal((await runtime.executeJob(job,'manual')).errorCode,'research_model_required');
+    assert.ok(job.conditionLatched);
+    value=0;
+    assert.equal((await runtime.executeJob(job,'schedule',now)).status,'skipped');
+    assert.equal(job.conditionLatched,undefined);
+    value=2;
+    assert.equal((await runtime.executeJob(job,'schedule',now)).errorCode,'research_model_required');
+    assert.equal(job.conditionLatched,undefined);
   }
 });

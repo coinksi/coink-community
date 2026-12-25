@@ -20,8 +20,9 @@ export function automationMissedNotice(input?: AutomationMissedPolicy): string {
 }
 
 export const reportConditionSchema=z.object({
-  metric:z.enum(['price','openInterest','fundingRate','delta']),
+  metric:z.enum(['price','openInterest','fundingRate','delta','high15m','low15m']),
   comparison:z.enum(['gte','lte']),threshold:z.number().finite(),
+  oncePerMatch:z.boolean().optional(),
 }).strict();
 export type ReportCondition=z.infer<typeof reportConditionSchema>;
 export const reportObservationSchema=z.object({value:z.number().finite(),at:z.number().int().positive()}).strict();

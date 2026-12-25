@@ -230,7 +230,15 @@ function makeRuntime(store: Store, get: typeof getMarket, options: RuntimeOption
     signal.throwIfAborted();
     if(Math.abs(Date.now()-sample.at)>90000)throw new RuntimeError(503,'observation_stale','观测时间异常，已跳过模型调用。');
     run.observation=sample;
-    return conditionMet(condition,sample.value);
+    const hit=conditionMet(condition,sample.value);
+    if(run.trigger==='schedule' && condition.oncePerMatch){
+      if(!hit)delete job.conditionLatched;
+      if(job.conditionLatched){
+        run.error='条件持续满足，已生成过报告。观测值 '+sample.value+'，等待条件解除。';
+        return false;
+      }
+    }
+    return hit;
   }
   async function executeJob(job: AutomationJob, trigger: 'manual'|'schedule', scheduledFor?: number, request?: AutomationRequest): Promise<AutomationRun> {
     if (!marketChecksEnabled && job.action==='market_report') requireReport(options.reports,!!job.hostedConfirmedAt);
@@ -267,7 +275,7 @@ function makeRuntime(store: Store, get: typeof getMarket, options: RuntimeOption
         }
         else if(job.condition && !await matchesCondition(job,run,controller.signal)){
           run.status='skipped';run.completedAt=now();
-          run.error='条件未满足，观测值 '+run.observation!.value+'，已跳过模型调用。';
+          run.error??='条件未满足，观测值 '+run.observation!.value+'，已跳过模型调用。';
         }
         else if (job.action === 'strategy_check') {
           const strategy = store.data.strategies.find(s => s.id === job.strategyId);
@@ -307,6 +315,7 @@ function makeRuntime(store: Store, get: typeof getMarket, options: RuntimeOption
         requireCurrent();
         if (run.status === 'running') {
           run.status = 'succeeded'; run.completedAt = now();
+          if(run.reportId && trigger==='schedule' && job.condition?.oncePerMatch)job.conditionLatched=true;
           const report = run.reportId ? store.data.reports.find(row=>row.id===run!.reportId) : undefined;
           const body = report ? `${job.symbol} · ${job.interval} 行情报告已保存。\n\n${report.draft.summary}\n\n查看详情可核对完整报告、来源与冻结依据。`
             : run.output.length>1000 ? `${run.output.slice(0,1000)}\n\n内容较长，查看详情可读取完整结果。` : run.output;
@@ -648,7 +657,10 @@ export function attachDeepRuntimeRoutes(app: Application, store: Store, get: typ
     const preservedConsent = prior?.action === 'market_report' && prior.reportMemoryConfirmedAt && JSON.stringify(reportMemoryOptions(prior.reportMemoryOptions)) === JSON.stringify(memory);
     if (include && (parsed.reportMemoryConfirmed === false || parsed.reportMemoryConfirmed !== true && !preservedConsent)) throw new RuntimeError(409, 'report_memory_confirmation_required', '请明确确认此任务每次运行可读取最新偏好与所选笔记，再保存任务。');
     if (parsed.action !== 'market_report' && parsed.reportMemoryOptions?.personalDataMode === 'include') throw new RuntimeError(400, 'report_memory_action_unsupported', '提醒和策略检查不支持读取研究记忆；请关闭此选项。');
-    const time=now();return{id:prior?.id??ids(),name:parsed.name,action:parsed.action,prompt:parsed.prompt,...(parsed.condition?{condition:parsed.condition}:{}),symbol:parsed.symbol,interval:parsed.interval,...(parsed.action==='strategy_check'?{strategyId:parsed.strategyId}:{}),...(parsed.action==='market_report'?{reportMemoryOptions:memory,...(hosted?{hostedConfirmedAt:time}:{}),...(include?{reportMemoryConfirmedAt:preservedConsent?prior!.reportMemoryConfirmedAt:time}:{})}:{}),schedule,missedPolicy:automationMissedPolicy(parsed.missedPolicy),enabled:parsed.enabled,revision:(prior?.revision??0)+1,nextRunAt:parsed.enabled?nextRun(schedule,time,null):null,lastRunAt:prior?.lastRunAt??null,createdAt:prior?.createdAt??time,updatedAt:time};
+    const retainLatch=prior?.conditionLatched && parsed.condition?.oncePerMatch && parsed.symbol===prior.symbol &&
+      parsed.condition.metric===prior.condition?.metric && parsed.condition.threshold===prior.condition.threshold &&
+      parsed.condition.comparison===prior.condition.comparison;
+    const time=now();return{id:prior?.id??ids(),name:parsed.name,action:parsed.action,prompt:parsed.prompt,...(retainLatch?{conditionLatched:true}:{}),...(parsed.condition?{condition:parsed.condition}:{}),symbol:parsed.symbol,interval:parsed.interval,...(parsed.action==='strategy_check'?{strategyId:parsed.strategyId}:{}),...(parsed.action==='market_report'?{reportMemoryOptions:memory,...(hosted?{hostedConfirmedAt:time}:{}),...(include?{reportMemoryConfirmedAt:preservedConsent?prior!.reportMemoryConfirmedAt:time}:{})}:{}),schedule,missedPolicy:automationMissedPolicy(parsed.missedPolicy),enabled:parsed.enabled,revision:(prior?.revision??0)+1,nextRunAt:parsed.enabled?nextRun(schedule,time,null):null,lastRunAt:prior?.lastRunAt??null,createdAt:prior?.createdAt??time,updatedAt:time};
   };
   app.get('/api/automations',(_req,res)=>res.json({jobs:store.data.automations,runs:store.data.automationRuns.filter((run,index)=>index<100||run.status==='running'),runtime:worker().status(),
     retention:{jobs:store.data.automations.length,jobLimit:AUTOMATION_JOB_LIMIT,runs:store.data.automationRuns.length,runLimit:AUTOMATION_RUN_LIMIT,notifications:store.data.notifications.length,notificationLimit:2000}}));

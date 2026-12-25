@@ -12,6 +12,7 @@ export const automationJobSchema = z.object({
   id, name: text, action: z.enum(['market_report', 'strategy_check', 'reminder']), prompt: z.string(), symbol: text, interval,
   strategyId: id.optional(), schedule: z.object({ type: z.enum(['manual', 'once', 'interval', 'daily', 'weekly', 'cron']), timezone: text, value: z.string() }),
   condition:reportConditionSchema.optional(),missedPolicy: automationMissedPolicySchema.optional(),
+  conditionLatched:z.boolean().optional(),
   reportMemoryOptions: reportMemoryOptionsSchema.optional(), reportMemoryConfirmedAt: time.optional(), hostedConfirmedAt: time.optional(),
   enabled: z.boolean(), revision: z.number().int().positive().max(Number.MAX_SAFE_INTEGER - 1), nextRunAt: time.nullable(), lastRunAt: time.nullable(), createdAt: time, updatedAt: time,
 });

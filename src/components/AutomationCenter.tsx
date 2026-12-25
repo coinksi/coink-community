@@ -270,6 +270,7 @@ function AutomationForm({ reportEnabled, initial, recovery, strategies, strategi
   const [metric,setMetric]=useState<Condition['metric']|''>(source?.condition?.metric??'');
   const [comparison,setComparison]=useState<Condition['comparison']>(source?.condition?.comparison??'gte');
   const [threshold,setThreshold]=useState(String(source?.condition?.threshold??''));
+  const [oncePerMatch,setOncePerMatch]=useState(source?.condition?.oncePerMatch??false);
   const [reportMemoryOptions,setReportMemoryOptions]=useState<ReportMemorySelection>(()=>source?.reportMemoryOptions??publicReportMemory()),[memoryAuthorized,setMemoryAuthorized]=useState(()=>Boolean(initial?.reportMemoryConfirmedAt||recovery?.reportMemoryConfirmed));
   const selectedStrategy = strategies.find(row => row.id === strategyId);
   const [missedPolicy,setMissedPolicy]=useState<AutomationMissedPolicy>(()=>automationMissedPolicy(source?.missedPolicy)),[previewReady,setPreviewReady]=useState(false),[pickerOpen,setPickerOpen]=useState(false);
@@ -278,7 +279,7 @@ function AutomationForm({ reportEnabled, initial, recovery, strategies, strategi
   const submitted = useRef<JobInput | null>(recovery ?? null);
   useEffect(() => { onBusy(busy); return () => onBusy(false); }, [busy, onBusy]);
   const input = (): JobInput => ({ name: name.trim(), action, prompt: prompt.trim(), symbol, interval,
-    ...(action==='market_report' && metric ? {condition:{metric,comparison,threshold:Number(threshold)}} : initial?.condition?{condition:null}:{}), ...(action === 'strategy_check' ? { strategyId } : {}), schedule: { type: scheduleType, timezone, value: scheduleType === 'manual' ? '' : scheduleType === 'once' ? new Date(value).toISOString() : value.trim() }, missedPolicy, enabled, ...(action === 'market_report' ? {hostedConfirmed:confirmed,reportMemoryOptions,reportMemoryConfirmed:memoryAuthorized} : {}), ...(initial ? { expectedRevision: baseRevision } : { requestId }) });
+    ...(action==='market_report' && metric ? {condition:{metric,comparison,threshold:Number(threshold),...(oncePerMatch && scheduleType!=='manual' && scheduleType!=='once'?{oncePerMatch:true}:{})}} : initial?.condition?{condition:null}:{}), ...(action === 'strategy_check' ? { strategyId } : {}), schedule: { type: scheduleType, timezone, value: scheduleType === 'manual' ? '' : scheduleType === 'once' ? new Date(value).toISOString() : value.trim() }, missedPolicy, enabled, ...(action === 'market_report' ? {hostedConfirmed:confirmed,reportMemoryOptions,reportMemoryConfirmed:memoryAuthorized} : {}), ...(initial ? { expectedRevision: baseRevision } : { requestId }) });
   const changeSchedule = (type: AutomationSchedule['type']) => { setScheduleType(type); setValue(({ manual: '', once: new Date(Date.now() + 3600000).toISOString(), interval: 'PT15M', daily: '09:30', weekly: '1 09:30', cron: '0 9 * * 1-5' })[type]); };
   const submit = async (e: FormEvent) => {
     e.preventDefault(); if (busy || conflict) return; setError('');
@@ -306,6 +307,8 @@ function AutomationForm({ reportEnabled, initial, recovery, strategies, strategi
       <Field label={tr('触发条件','Trigger')}><select value={metric} onChange={e=>{setMetric(e.target.value as Condition['metric']|'');setThreshold('')}}>
         <option value="">{tr('按计划生成','Every scheduled run')}</option>
         <option value="price">{tr('现货价格 · USDT','Spot price · USDT')}</option>
+        <option value="high15m">{tr('现货 · 最近 15 根已收盘分钟线最高价','Spot high · last 15 closed minutes')}</option>
+        <option value="low15m">{tr('现货 · 最近 15 根已收盘分钟线最低价','Spot low · last 15 closed minutes')}</option>
         <option value="openInterest">{tr('OKX 永续持仓量 · 基础币','OKX perpetual OI · base asset')}</option>
         <option value="fundingRate">{tr('OKX 预估资金费率 · 小数','OKX estimated funding · decimal')}</option>
         <option value="delta">{tr('Binance 现货主动买卖差 · 基础币','Binance spot delta · base asset')}</option>
@@ -314,6 +317,8 @@ function AutomationForm({ reportEnabled, initial, recovery, strategies, strategi
         <div className="form-row"><Field label={tr('比较','Compare')}><select value={comparison} onChange={e=>setComparison(e.target.value as Condition['comparison'])}>
           <option value="gte">≥</option><option value="lte">≤</option></select></Field>
           <Field label={tr('阈值','Threshold')}><input type="number" required step="any" value={threshold} onChange={e=>setThreshold(e.target.value)}/></Field></div>
+        {scheduleType!=='manual'&&scheduleType!=='once'&&<label><input type="checkbox" checked={oncePerMatch} onChange={event=>setOncePerMatch(event.target.checked)}/>
+          {tr('连续命中只生成一次计划报告，条件解除后再次触发。手动运行独立检查。','Generate one scheduled report per streak. A miss resets the trigger. Manual runs are independent.')}</label>}
         <small>{tr('每次计划或手动执行检查一次，仅支持 USDT 交易对。检查消耗云端计算额度，满足条件才调用模型。','Each scheduled or manual check uses compute. USDT pairs only. Model runs only on a match.')}
           {metric==='delta'&&tr('按最新最多 1000 笔聚合成交取样。','Uses up to 1,000 recent aggregate trades.')}
           {metric==='fundingRate'&&tr('例如 0.0001 表示 0.01%。','0.0001 means 0.01%.')}</small>
