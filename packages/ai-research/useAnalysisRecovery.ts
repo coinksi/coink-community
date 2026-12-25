@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 import { watchRecovery } from './recovery-polling';
+import {pendingInspections} from './reconnect';
 import { api, readSavedAnalysis, type AnalysisEvent } from '../../src/api';
 import { scopedStorageKey } from '../../src/storage';
 import { ANALYSIS_FLIGHT_EVENT, clearPendingAnalysis, localAnalysisFlight, pendingAnalysisBlocks, readPendingAnalyses, savePendingAnalysis, type PendingAnalysis, type AnalysisRecoveryRequest } from '../../src/analysis-recovery';
 
-export type AnalysisRecoveryState = { draft?:string;canResume?:boolean; status: 'unknown' | 'running' | 'saved' | 'not_found' | 'deleted' | 'failed' | 'interrupted'; result?: AnalysisEvent; error?: string; operation?: 'chart-undo' | 'chart-redo' };
+export type AnalysisRecoveryState = { waiting?:ReturnType<typeof pendingInspections>;draft?:string;canResume?:boolean; status: 'unknown' | 'running' | 'saved' | 'not_found' | 'deleted' | 'failed' | 'interrupted'; result?: AnalysisEvent; error?: string; operation?: 'chart-undo' | 'chart-redo' };
 const storageMessage = '无法读取本机分析恢复记录。请恢复浏览器存储后重新读取，核对原结果后再发送。';
 export function useAnalysisRecovery(busy: boolean, owner?: string, sessionId?: string, draftId?: string) {
   const [prefix] = useState(() => scopedStorageKey('coink:pending-analysis:'));
@@ -41,6 +42,7 @@ export function useAnalysisRecovery(busy: boolean, owner?: string, sessionId?: s
           const value = await api(`/analysis-requests/${row.requestId}`, { signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]) });
           if (value.requestId !== row.requestId || !['running', 'saved', 'not_found', 'deleted', 'failed', 'interrupted'].includes(value.status)) throw new Error('恢复响应与原分析不一致，请重新核对。');
           next = { status: value.status, draft:typeof value.draft==='string'?value.draft:undefined,canResume:value.canResume===true, ...(value.status === 'saved' ? { result: readSavedAnalysis(value, row) } : {}), ...(typeof value.error === 'string' ? { error: value.error } : {}), ...(value.operation === 'chart-undo' || value.operation === 'chart-redo' ? {operation:value.operation} : {}) };
+          if(next.status==='running' && 'symbol' in row && value.waiting)next.waiting=pendingInspections(value.waiting,row.symbol);
         } catch (cause) { next = { status: 'unknown', error: (cause as Error).message }; }
         // A live stream can precede creation of its server receipt. Do not unlock
         // duplicate dispatch or auto-open a result until that stream detaches.

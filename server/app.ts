@@ -354,7 +354,13 @@ export function createApp(store = new Store(), _legacyExchangeDeps: unknown = {}
     const receipt = analysisReceipt(requestId);
     const task=streams.get(store.path+':'+requestId);res.setHeader('Cache-Control','no-store');
     const checkpoint=receipt?.checkpoint;
-    res.json({requestId,...(task&&req.query.after!==undefined?task.read(z.coerce.number().int().nonnegative().parse(req.query.after)):{}),...(checkpoint&&checkpoint.at>Date.now()-86400000?{draft:checkpoint.answer,canResume:!checkpoint.restricted}:{}),status: receipt?.status === 'completed' ? 'deleted' : receipt?.status ?? 'not_found', ...(receipt?.error ? { error: receipt.error } : {}), ...(receipt?.operation ? {operation:receipt.operation} : {}) });
+    const waiting=task && req.query.after===undefined && receipt?.status==='running' && checkpoint && !checkpoint.restricted && agentEnabled(req)
+      ? browserRead.waiting(requestId) : [];
+    res.json({requestId,...(waiting.length?{waiting}:{}),
+      ...(task&&req.query.after!==undefined?task.read(z.coerce.number().int().nonnegative().parse(req.query.after)):{}),
+      ...(checkpoint&&checkpoint.at>Date.now()-86400000?{draft:checkpoint.answer,canResume:!checkpoint.restricted}:{}),
+      status: receipt?.status === 'completed' ? 'deleted' : receipt?.status ?? 'not_found',
+      ...(receipt?.error ? {error:receipt.error}:{}), ...(receipt?.operation ? {operation:receipt.operation}:{})});
   });
   app.get('/api/analysis-results/:requestId', (req, res) => {
     const requestId = z.string().uuid().parse(req.params.requestId);

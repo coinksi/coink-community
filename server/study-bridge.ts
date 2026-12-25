@@ -11,11 +11,18 @@ export function mountInspection(app:Express,owner:()=>string){
    if(!page.success||page.data.rows.some(r=>r.from<entry.job.task.from||r.to<=r.from||r.to>entry.job.task.to||r.known!=null&&(r.known<r.from||r.known>entry.job.cut)))return void res.status(400).json({error:'Invalid data range'});
    entry.finish(page.data);res.json({accepted:true});
  });
- return (s:MarketStudy,task:Task,signal:AbortSignal,emit:(c:Challenge)=>void)=>new Promise<Page>(resolve=>{
+ const read=(s:MarketStudy,task:Task,signal:AbortSignal,emit:(c:Challenge)=>void)=>new Promise<Page>(resolve=>{
    const job=challenge.parse({id:randomUUID(),snapshot:s.snapshotId,base:s.market.base,observed:s.observed,cut:s.event?s.to:s.observed,task});
    const finish=(p:Page)=>{pending.delete(job.id);clearTimeout(deadline);signal.removeEventListener('abort',stop);resolve(p);};
    const stop=()=>finish(blank('cancelled')),deadline=setTimeout(()=>finish(blank('timeout')),30000);
    if(signal.aborted)return stop();
    pending.set(job.id,{scope:owner(),request:s.requestId,job,finish});signal.addEventListener('abort',stop,{once:true});emit(job);
  });
+ // A reopened page may only answer jobs that are still waiting. Replaying
+ // the stream would include completed requests and stale chart snapshots.
+ read.waiting=(request:string)=>{
+   const scope=owner();
+   return [...pending.values()].filter(entry=>entry.scope===scope && entry.request===request).map(entry=>entry.job);
+ };
+ return read;
 }
