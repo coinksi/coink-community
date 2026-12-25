@@ -43,6 +43,7 @@ export function replay172(controller: AbortController, point: StudyCheckpoint, p
     return line;
   }
   return {
+    current:()=>point,
     append,
     restrict,
     draft(answer:string){

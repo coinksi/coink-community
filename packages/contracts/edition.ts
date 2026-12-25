@@ -1,5 +1,6 @@
 import type { Application, Request, RequestHandler } from 'express';
 import type { Store } from '../../server/store.ts';
+import type { StudyCheckpoint } from '../../shared/types.ts';
 
 export interface IdentityAdapter { authenticate?: RequestHandler; gate?: RequestHandler }
 export interface StorageAdapter { startBackground?: (store: Store, startLocalWorkers: (workspaceStore: Store) => Array<() => void>) => () => void; close?: () => void }
@@ -12,6 +13,11 @@ export type ResearchRuntime = <T>(seconds:number,signal:AbortSignal,
 export type QuantInput={closes:number[];horizon:number;feeBps:number;expression?:string};
 export type QuantCompute=(input:QuantInput,signal:AbortSignal)=>Promise<unknown>;
 export interface ModelAdapter {
+  researchDrafts?: {
+    save(run:string,point:StudyCheckpoint):void;
+    recover(run:string,base:StudyCheckpoint):StudyCheckpoint;
+    clear(run:string):void;
+  };
   researchEvents?: (started:number,emit:(type:string,payload:object)=>void,draft:(answer:string)=>void)=>void;
   automationReports?: {
     prepare?:(symbol:string,interval:import('../../shared/types.ts').Interval,signal:AbortSignal)=>Promise<{snapshotAt:number;evidence:import('../../shared/research.ts').ResearchEvidence[]}>;

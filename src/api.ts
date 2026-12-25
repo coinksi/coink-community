@@ -315,6 +315,10 @@ export async function analyzeEvents(body: unknown, signal: AbortSignal, receive:
     throw error;
   } finally { preview.abort(); clearTimeout(timer); }
 }
+type PublicNewsReader=(path:string,signal:AbortSignal)=>Promise<unknown>;
+let publicNews:PublicNewsReader|undefined;
+export function installPublicNews(reader:PublicNewsReader){publicNews=reader}
+
 export async function api<T = any>(path:string, options:RequestInit = {}):Promise<T> {
   const version = storageScopeVersion();
   const sessionVersion = accountSessionVersion();
@@ -326,6 +330,12 @@ export async function api<T = any>(path:string, options:RequestInit = {}):Promis
   const changesAuthentication = authenticationPaths.has(path) && method !== 'GET';
   if (changesAuthentication) authenticationChanges++;
   try {
+    if(publicNews && method==='GET' && (path.startsWith('/news?') || path.startsWith('/news/events/'))){
+      const fresh=await publicNews(path,signal).catch(()=>undefined);
+      requireCurrentScope(version);
+      signal.throwIfAborted();
+      if(fresh!==undefined)return fresh as T;
+    }
     const read=method==='POST' && studyFiles && /^\/study\/([a-f0-9-]{36})\/read$/i.exec(path);
     if(read && typeof options.body==='string'){
       const sent=studyFiles?.submit(read[1],options.body,signal);
