@@ -5,6 +5,7 @@ import { matchesResearchSearch, isResearchDate, inResearchDateRange } from '../s
 import type { Store } from './store.ts';
 import { instructionTextSchema } from '../shared/instruction-scope.ts';
 import { readSessionInstructions } from './instruction-scope.ts';
+import {missingCopies,syncInput} from '../shared/research-copy.ts';
 
 const revision = z.number().int().nonnegative();
 const querySchema = z.object({
@@ -20,6 +21,10 @@ const patchSchema = z.object({
 const deleteSchema = z.object({ expectedRevision: revision, expectedUpdatedAt: z.number().int().positive(), expectedMessageCount: revision }).strict();
 
 export function attachSessionRoutes(app: Application, store: Store) {
+  app.post('/api/sessions/copies', (request,response)=>{
+    const {known}=syncInput.parse(request.body);
+    response.set('Cache-Control','private, no-store').json(missingCopies(store.data.sessions,known));
+  });
   app.get('/api/sessions/:id/instructions', (request, response) => {
     const id = z.string().uuid().parse(request.params.id), session = store.data.sessions.find(row => row.id === id);
     if (!session) { response.status(404).json({ error: '会话不存在，未读取其他会话说明。' }); return; }

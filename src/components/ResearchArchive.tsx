@@ -1,7 +1,7 @@
 import {useEffect,useState} from 'react';
-import {automaticCopies,deleteCopy,importCopy,listCopies,saveCopy,setAutomaticCopies,type ResearchCopy} from '../../packages/local-storage/research-archive';
+import {automaticCopies,deleteCopy,importCopy,listCopies,saveCopy,setAutomaticCopies,syncCopies,type ResearchCopy} from '../../packages/local-storage/research-archive';
 import {useText} from '../language';
-import {download} from '../api';
+import {api,download} from '../api';
 import {onStorageScopeChange,storageScopeVersion} from '../storage';
 import type {AgentRecord} from '../../shared/agent';
 
@@ -36,6 +36,11 @@ export function ResearchArchive(){
       try {setAutomaticCopies(e.target.checked);setEnabled(e.target.checked)} catch {setFailed(true)}
     }}/>{t('在此浏览器保留最近 50 份普通研究的正文与证据索引','Keep the latest 50 standard answers and evidence indexes in this browser')}</label>
     <small>{t('本机副本独立于会话，删除会话后仍保留。导入的内容仅供阅读。','Copies survive chat deletion. Imports are read-only.')}</small>
+    <button type="button" disabled={busy||rows.length>=50} onClick={()=>void update(()=>syncCopies(known=>
+      api('/sessions/copies',{method:'POST',body:JSON.stringify({known})})))}>
+      {t('从历史会话补齐普通研究','Sync missing standard reports')} ({rows.length}/50)
+    </button>
+    <small>{t('优先补齐最新完成的研究。只在点击时同步，已有本机内容优先。','Sync on demand, newest first. Existing local copies take precedence.')}</small>
     <label>{t('导入 JSON','Import JSON')}<input type="file" accept=".json" disabled={busy} onChange={e=>{
       const file=e.target.files?.[0];e.target.value='';if(file)void update(()=>importCopy(file));
     }}/></label>
