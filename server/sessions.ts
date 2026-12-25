@@ -21,35 +21,52 @@ const patchSchema = z.object({
 }).strict().refine(value => value.archived!==undefined||value.favorite!==undefined||value.title !== undefined || value.pinned !== undefined, '请选择要修改的标题或置顶状态');
 const deleteSchema = z.object({ expectedRevision: revision, expectedUpdatedAt: z.number().int().positive(), expectedMessageCount: revision }).strict();
 
+type Sessions = Store["data"]["sessions"];
+export {querySchema as sessionQuery};
+export function listSessions(sessions: Sessions, input: z.infer<typeof querySchema>) {
+  const filtered = sessions.filter(session => (!input.symbol || session.symbol === input.symbol)
+    && (!input.method || session.method === input.method) && (input.pinned === undefined || Boolean(session.pinnedAt) === (input.pinned === 'true'))
+    && (!input.interval || session.interval === input.interval) && inResearchDateRange(session.createdAt, input.from, input.to)
+    && matchesResearchSearch(sessionSearchSections(session), input.query)).sort(compareSessions);
+  const pageCount = Math.max(1, Math.ceil(filtered.length / input.pageSize)), page = Math.min(input.page, pageCount);
+  return {
+    items: filtered.slice((page - 1) * input.pageSize, page * input.pageSize).map(session => summarizeSession(session, input.query)),
+    total: filtered.length, allCount: sessions.length, page, pageSize: input.pageSize, pageCount,
+    search: { query: input.query, symbol: input.symbol, method: input.method, interval: input.interval, from: input.from, to: input.to, pinned: input.pinned === 'true' },
+    facets: { symbols: [...new Set(sessions.map(session => session.symbol))].sort(), methods: [...new Set(sessions.map(session => session.method))].sort() },
+  };
+}
+
+export function transcriptPage(sessions: Sessions, {items}: z.infer<typeof historyRequest>) {
+  const digest=(row:Transcript)=>createHash('sha256').update(JSON.stringify(row)).digest('hex');
+  if(!items){
+    const index=sessions.flatMap(session=>{
+      const row=projectTranscript(session);
+      return row?[{id:row.id,digest:digest(row)}]:[];
+    });
+    return {items:index,excluded:sessions.length-index.length};
+  }
+  const byId=new Map(sessions.map(session=>[session.id,session]));
+  const rows:Transcript[]=[];
+  let bytes=0;
+  for(const item of items){
+    const session=byId.get(item.id);
+    const row=session && projectTranscript(session);
+    if(!row || digest(row)!==item.digest){
+      return {error:'会话已变更，请再次同步。'};
+    }
+    bytes+=Buffer.byteLength(JSON.stringify(row));
+    if(rows.length && bytes>1024*1024)break;
+    rows.push(row);
+  }
+  return rows;
+}
+
 export function attachSessionRoutes(app: Application, store: Store) {
   app.post('/api/sessions/history', (request,response)=>{
     response.set('Cache-Control','private, no-store');
-    const {items}=historyRequest.parse(request.body);
-    const sessions=store.data.sessions;
-    const digest=(row:Transcript)=>createHash('sha256').update(JSON.stringify(row)).digest('hex');
-    if(!items){
-      const index=sessions.flatMap(session=>{
-        const row=projectTranscript(session);
-        return row?[{id:row.id,digest:digest(row)}]:[];
-      });
-      response.json({items:index,excluded:sessions.length-index.length});
-      return;
-    }
-    const byId=new Map(sessions.map(session=>[session.id,session]));
-    const rows:Transcript[]=[];
-    let bytes=0;
-    for(const item of items){
-      const session=byId.get(item.id);
-      const row=session && projectTranscript(session);
-      if(!row || digest(row)!==item.digest){
-        response.status(409).json({error:'会话已变更，请再次同步。'});
-        return;
-      }
-      bytes+=Buffer.byteLength(JSON.stringify(row));
-      if(rows.length && bytes>1024*1024)break;
-      rows.push(row);
-    }
-    response.json(rows);
+    const page=transcriptPage(store.data.sessions,historyRequest.parse(request.body));
+    response.status('error' in page ? 409 : 200).json(page);
   });
   app.post('/api/sessions/copies', (request,response)=>{
     const {known}=syncInput.parse(request.body);
@@ -74,18 +91,7 @@ export function attachSessionRoutes(app: Application, store: Store) {
     response.setHeader('Cache-Control', 'no-store'); response.json({ sessionId: id, state: readSessionInstructions(session) });
   });
   app.get('/api/sessions', (request, response) => {
-    const input = querySchema.parse(request.query), sessions = store.data.sessions;
-    const filtered = sessions.filter(session => (!input.symbol || session.symbol === input.symbol)
-      && (!input.method || session.method === input.method) && (input.pinned === undefined || Boolean(session.pinnedAt) === (input.pinned === 'true'))
-      && (!input.interval || session.interval === input.interval) && inResearchDateRange(session.createdAt, input.from, input.to)
-      && matchesResearchSearch(sessionSearchSections(session), input.query)).sort(compareSessions);
-    const pageCount = Math.max(1, Math.ceil(filtered.length / input.pageSize)), page = Math.min(input.page, pageCount);
-    response.json({
-      items: filtered.slice((page - 1) * input.pageSize, page * input.pageSize).map(session => summarizeSession(session, input.query)),
-      total: filtered.length, allCount: sessions.length, page, pageSize: input.pageSize, pageCount,
-      search: { query: input.query, symbol: input.symbol, method: input.method, interval: input.interval, from: input.from, to: input.to, pinned: input.pinned === 'true' },
-      facets: { symbols: [...new Set(sessions.map(session => session.symbol))].sort(), methods: [...new Set(sessions.map(session => session.method))].sort() },
-    });
+    response.json(listSessions(store.data.sessions,querySchema.parse(request.query)));
   });
   app.get('/api/sessions/:id', (request, response) => {
     const id = z.string().uuid().parse(request.params.id), session = store.data.sessions.find(item => item.id === id);

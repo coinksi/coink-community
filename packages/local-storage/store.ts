@@ -217,6 +217,9 @@ export class Store {
     if (this.tenantData.get(id)?.active) this.busy();
     this.tenantData.delete(id);
   }
+  workspaceInUse(id: string) {
+    return Boolean(this.tenantData.get(id)?.active);
+  }
   cacheStats() {
     return { entries: this.tenantData.size, serializedBytes: this.bytes(), maxEntries: this.maxEntries,
       maxSerializedBytes: this.maxSerializedBytes, activeUses: [...this.tenantData.values()].reduce((sum, entry) => sum + entry.active, 0),
