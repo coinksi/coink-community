@@ -4,6 +4,7 @@ import type {Action,Batch,ModelReply,Notice,Packet,RuntimeResult,Start,ProviderC
 import {agentClient,type AgentBudget} from './agent-client.ts';
 import {modelProtocol,modelRequestUrl} from '../../server/model-protocol.ts';
 
+type WorkerNews=(signal:AbortSignal,legacy:Investigation['wire'])=>Investigation['wire'];
 export type WorkerSend=(url:string,body:string,signal:AbortSignal)=>Promise<Response>;
 
 // Forward only metering fields, including incompatible totals for reconciliation.
@@ -30,7 +31,7 @@ function deferred<T>() {
 }
 
 // One private worker per active research tenant. No account store or model key.
-function begin(start:Start,discard:()=>void,reviewGraph?:ReviewGraph,send?:WorkerSend) {
+function begin(start:Start,discard:()=>void,reviewGraph?:ReviewGraph,send?:WorkerSend,news?:WorkerNews) {
   const controller=new AbortController();
   const {signal}=controller;
   const notices:Notice[]=[];
@@ -109,7 +110,7 @@ function begin(start:Start,discard:()=>void,reviewGraph?:ReviewGraph,send?:Worke
     input:{...input,preferences:{effort:input.preferences.effort,profile:input.preferences.profile,team:input.preferences.team,quant:input.preferences.quant}},
     compute:input.preferences.quant ? data=>request({op:'compute',input:data}) : undefined,
     reviewGraph,
-    question,session,runId,resume,stepLimit,signal,guard,wire,
+    question,session,runId,resume,stepLimit,signal,guard,wire:news?.(signal,wire)??wire,
     settings,
     send:data=>notices.push({type:'delta',data}),
     checkpoint:items=>notices.push({type:'checkpoint',items}),
@@ -154,7 +155,7 @@ function begin(start:Start,discard:()=>void,reviewGraph?:ReviewGraph,send?:Worke
   return {exchange,stop};
 }
 
-export function createResearchWorker(reviewGraph?:ReviewGraph,send?:WorkerSend) {
+export function createResearchWorker(reviewGraph?:ReviewGraph,send?:WorkerSend,news?:WorkerNews) {
   let active:{id:string;job:ReturnType<typeof begin>}|undefined;
   return async function exchange(packet:Packet) {
     if(packet.cancel) {
@@ -165,7 +166,7 @@ export function createResearchWorker(reviewGraph?:ReviewGraph,send?:WorkerSend) 
       if(active || packet.turn!==0) throw Error('Research already active');
       if(packet.start.input.preferences.team && !reviewGraph) throw Error('Review graph unavailable');
       if(packet.start.direct && !send)throw Error('Model transport unavailable');
-      active={id:packet.id,job:begin(packet.start,()=>{active=undefined},reviewGraph,send)};
+      active={id:packet.id,job:begin(packet.start,()=>{active=undefined},reviewGraph,send,news)};
     }
     if(!active || active.id!==packet.id) throw Error('Unknown research');
     return active.job.exchange(packet);
@@ -173,8 +174,8 @@ export function createResearchWorker(reviewGraph?:ReviewGraph,send?:WorkerSend) 
 }
 
 /** Mount only behind an authenticated, tenant-isolated transport. */
-export function attachResearchWorker(app:Application,reviewGraph?:ReviewGraph,send?:WorkerSend) {
-  const exchange=createResearchWorker(reviewGraph,send);
+export function attachResearchWorker(app:Application,reviewGraph?:ReviewGraph,send?:WorkerSend,news?:WorkerNews) {
+  const exchange=createResearchWorker(reviewGraph,send,news);
   app.post('/runtime/exchange',express.json({limit:'12mb'}),async(req,res)=>{
     try {
       const batch=await exchange(req.body);
