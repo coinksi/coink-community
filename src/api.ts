@@ -201,6 +201,8 @@ export interface StudyFiles {
 let studyFiles:StudyFiles|undefined;
 export function installStudyFiles(files:StudyFiles){studyFiles=files}
 
+export const researchHistoryChanges = new EventTarget();
+
 export async function analyzeEvents(body: unknown, signal: AbortSignal, receive: (event: AnalysisEvent) => void): Promise<AnalysisEvent> {
   const version = storageScopeVersion();
   const sessionVersion = accountSessionVersion();
@@ -265,6 +267,8 @@ export async function analyzeEvents(body: unknown, signal: AbortSignal, receive:
       throw new ApiError(message,response.status,error);
     }
     if (!response.body || !response.headers.get('content-type')?.includes('application/x-ndjson')) throw new Error('服务未提供分阶段分析，请刷新页面后重试');
+    if (isRecord(body) && body.delivery === 'agent-v4' && !body.sessionId)
+      researchHistoryChanges.dispatchEvent(new Event('started'));
     const reader = response.body.getReader(), decoder = new TextDecoder(); let pending = '';
     const line=(value:string)=>value.trim()?decode(JSON.parse(value)):undefined;
     try {
