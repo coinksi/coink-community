@@ -1,4 +1,5 @@
 import { chartHistoryGet } from './coink-history-status.ts';
+import { ViewportHistory } from './viewport-history.ts';
 import type { VenueStatus } from '../shared/engine.ts';
 import type { FlowFrame, FlowMinutesFrame } from '../shared/flow.ts';
 import { checkTape } from '../shared/tape.ts';
@@ -147,6 +148,8 @@ export class BrowserSource implements DataSource, VenueControl {
   constructor(worker: Worker, { persist = true, coin = BTC, tier = 0, historyHours = DAY_HOURS, memory = 'desktop' }: { persist?: boolean; coin?: Coin; tier?: number; historyHours?: number; memory?: MemoryClass } = {}) {
     this.#coin = coin;
     const history = historyUrl(coin.coin);
+    this.viewport = history && historyHours>0 ? ViewportHistory.forCoin(coin.coin) : null;
+    if(this.viewport) historyHours=0;
     if (history && historyHours > 0) {
       this.#archive = new ArchiveClient(history);
       this.flowMinutes = (ids, from, to) => this.#call({ method: 'flowMinutes', ids, from, to });
@@ -302,6 +305,7 @@ export class BrowserSource implements DataSource, VenueControl {
 
   async candles(inst: string, tf: string, from: number, to: number): Promise<CandleRow[]> { return this.#call({ method: 'candles', inst, tfMs: TIMEFRAMES[tf] ?? 3_600_000, from, to }); }
   readonly #coin: Coin;
+  readonly viewport: ViewportHistory | null;
   readonly #priceHistory = new PriceHistoryCache(chartHistoryGet);
   priceHistory(inst: string, tf: string, from: number, to: number): Promise<PriceHistoryAnswer> {
     const target = priceListing(this.#coin, inst), tfMs = priceTimeframeMs(tf);
@@ -316,13 +320,20 @@ export class BrowserSource implements DataSource, VenueControl {
   #longShort!: LongShortCache;
   longShort(inst: string, metric: LsMetric, tf: string, from: number, to: number, _signal?: AbortSignal, budgetMs?: number, periodMs?: number): Promise<LsSeries> { return this.#longShort.series(inst, metric, TIMEFRAMES[tf] ?? 3_600_000, from, to, budgetMs, periodMs); }
   async oi(inst: string, tf: string, from: number, to: number, usd = false): Promise<OiBar[]> { return this.#call({ method: 'oi', inst, tfMs: TIMEFRAMES[tf] ?? 3_600_000, from, to, ...(usd ? { usd } : {}) }); }
-  async prints(from: number, to: number, minUsd?: number): Promise<Print[]> { return this.#call({ method: 'prints', from, to, ...(minUsd !== undefined ? { minUsd } : {}) }); }
+  async prints(from: number, to: number, minUsd?: number, price?: [number, number]): Promise<Print[]> {
+    const rows=await this.#call({ method: 'prints', from, to, ...(minUsd !== undefined ? { minUsd } : {}) });
+    if(!this.viewport)return rows;
+    return this.viewport.prints(rows,from,to,minUsd,price).catch(error=>{if(rows.length)return rows;throw error;});
+  }
   async printSums(ids: string[], from: number, to: number, minUsd: number, stepMs: number): Promise<PrintSumsAnswer> {
     const answer: PrintSumsAnswer | null = await this.#call({ method: 'printSums', ids, from, to, minUsd, stepMs });
     if (!answer) throw new Error('not a whale size');
     return answer;
   }
-  async liquidations(from: number, to: number, minUsd?: number): Promise<Liquidation[]> { return this.#call({ method: 'liquidations', from, to, ...(minUsd !== undefined ? { minUsd } : {}) }); }
+  async liquidations(from: number, to: number, minUsd?: number): Promise<Liquidation[]> {
+    const local=await this.#call({ method: 'liquidations', from, to, ...(minUsd !== undefined ? { minUsd } : {}) });
+    return this.viewport ? this.viewport.liquidations(local,from,to,minUsd).catch(()=>local) : local;
+  }
   /**
    * The engine's columns, and (averages at two minutes or more) the windows before its day from the long history's tiles. `early`: the map's
    * own load, answered from the newest recordings while the rest of the day is read (`DataSource.columns`).
@@ -332,6 +343,7 @@ export class BrowserSource implements DataSource, VenueControl {
     // Answered from the newest recordings (the worker says so on the frame; a page that keeps none never is): the map is drawn from them.
     if (frame.preview === true && !this.#historyIn) this.#previewed = true;
     this.#noteSince(frame);
+    if(this.viewport && !close)return this.viewport.depth(frame).catch(()=>frame);
     return close || !this.#archive ? frame : this.#archive.extend(frame, from, to, stepMs);
   }
 
@@ -361,16 +373,31 @@ export class BrowserSource implements DataSource, VenueControl {
   /** Whether a view that includes now draws the long history before the page's own depth: when the service's hours carry no book minutes for the coin (ETH, SOL), nothing else fills it. */
   archiveLive(): boolean { return !this.#hourBooks && this.#archive?.first() != null; }
   flowMinutes?: (ids: string[], from: number, to: number) => Promise<FlowMinutesFrame>;
-  async flow(ids: string[], from: number, to: number): Promise<FlowFrame> { return this.#call({ method: 'flow', ids, from, to }); }
+  async flow(ids: string[], from: number, to: number, display=false): Promise<FlowFrame> {
+    const local=await this.#call({ method: 'flow', ids, from, to });
+    return this.viewport && display ? this.viewport.flow(local,ids).catch(()=>local) : local;
+  }
   async studyHours(ids:string[],perps:string[],cut:number){return this.#call({method:'studyHours',ids,perps,cut});}
   // Bypass the page's member-only ChartHistory decorators when sharing
   // individual events with a model. Only the original browser recorder answers.
   async studyEvents(from:number,to:number,largeUsd:number,forcedUsd:number):Promise<[Print[],Liquidation[]]>{
     return Promise.all([this.#call({method:'prints',from,to,minUsd:largeUsd}),this.#call({method:'liquidations',from,to,minUsd:forcedUsd})]);
   }
-  async absorption(ids: string[], mins: number[], from: number, to: number, limit: number, since: number): Promise<AbsorptionAnswer> {
-    const answer = parseAbsorptionAnswer(await this.#call({ method: 'absorption', ids, mins, from, to, limit, since }), ids);
+  async absorption(ids: string[], mins: number[], from: number, to: number, limit: number, since: number, display=false): Promise<AbsorptionAnswer> {
+    const read = () => this.#call({ method: 'absorption', ids, mins, from, to, limit, since });
+    // A worker interruption rejects every pending read. Retry this read-only
+    // query once before the hub enters its minute-long failure backoff.
+    const result = await read().catch(async error => {
+      if (this.#failure) throw error;
+      await new Promise(resolve => setTimeout(resolve, 500));
+      return read();
+    });
+    const answer = parseAbsorptionAnswer(result, ids);
     if (!answer) throw new Error('the browser engine answered the absorption question with something else');
+    if(this.viewport && display)return this.viewport.absorption(answer,ids,mins,from,to,limit,since).catch(error=>{
+      if(answer.groups.length||answer.minutes.length)return answer;
+      throw error;
+    });
     return answer;
   }
   async absorptionProfile(ids: string[], thresholds: number[], from: number, to: number, rowStep: number): Promise<AbsorptionProfileAnswer> {
@@ -399,7 +426,8 @@ export class BrowserSource implements DataSource, VenueControl {
     return answer;
   }
   async sizes(ids: string[], windows: number[], cuts: readonly number[] = []): Promise<SizesAnswer> {
-    const answer = parseSizes(await this.#call({ method: 'sizes', ids, windows, cuts: [...cuts] }), windows, cuts.length);
+    const history = await this.viewport?.sizeHistory(ids, windows).catch(() => undefined);
+    const answer = parseSizes(await this.#call({ method: 'sizes', ids, windows, cuts: [...cuts], history }), windows, cuts.length);
     if (!answer) throw new Error('the browser engine answered the sizes question with something else');
     return answer;
   }
@@ -410,7 +438,10 @@ export class BrowserSource implements DataSource, VenueControl {
   }
   async recover(request: RecoveryRequest): Promise<RecoveryReport> { return this.#call({ method: 'recover', ids: [...request.ids], windows: request.windows.map(w => ({ from: w.from, to: w.to })) }); }
   async footprint(inst: string, tf: string, from: number, to: number, rowStep: number, cuts: readonly number[] = [], budget?: number, venues = false, sums = false): Promise<FootprintResponse> {
-    return this.#call({ method: 'footprint', inst, tfMs: TIMEFRAMES[tf] ?? 3_600_000, from, to, rowStep, cuts: [...cuts], ...(budget ? { budget } : {}), ...(venues ? { venues } : {}), ...(sums ? { sums } : {}) });
+    const tfMs=TIMEFRAMES[tf] ?? 3_600_000;
+    const local=await this.#call({ method: 'footprint', inst, tfMs, from, to, rowStep, cuts: [...cuts], ...(budget ? { budget } : {}), ...(venues ? { venues } : {}), ...(sums ? { sums } : {}) });
+    if(!this.viewport)return local;
+    return this.viewport.footprints(local,inst,tfMs,from,to,rowStep,cuts,budget,venues,sums).catch(()=>local);
   }
 
   // ---- VenueControl ---------------------------------------------------------------------------------------------------------------

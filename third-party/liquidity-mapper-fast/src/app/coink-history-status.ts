@@ -1,14 +1,19 @@
 import { webGet, type Fetcher } from '../shared/history.ts';
+import { chartPages, mirror } from './candle-pages.ts';
+
+const futures = 'https://fapi.binance.com/fapi/v1/klines?';
+
+const read = chartPages(webGet, mirror);
 
 // Use the actual chart history request. A failed WebSocket or a CORS error
 // alone does not establish a country restriction.
 const failures = new Map<string,{at:number;reason:'restricted'|'limited'|'unavailable'}>();
 export const chartHistoryGet: Fetcher = async (url, init) => {
-  if (!url.startsWith('https://fapi.binance.com/fapi/v1/klines?')) return webGet(url, init);
+  if (!url.startsWith(futures)) return webGet(url, init);
   const id = 'binance:' + new URL(url).searchParams.get('symbol');
   const at = performance.now();
   try {
-    const result = await webGet(url, init);
+    const result = await read(url, init);
     if (at >= (failures.get(id)?.at ?? 0)) failures.delete(id);
     return result;
   } catch (e) {
