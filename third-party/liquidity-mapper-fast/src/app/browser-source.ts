@@ -369,7 +369,15 @@ export class BrowserSource implements DataSource, VenueControl {
     return Promise.all([this.#call({method:'prints',from,to,minUsd:largeUsd}),this.#call({method:'liquidations',from,to,minUsd:forcedUsd})]);
   }
   async absorption(ids: string[], mins: number[], from: number, to: number, limit: number, since: number): Promise<AbsorptionAnswer> {
-    const answer = parseAbsorptionAnswer(await this.#call({ method: 'absorption', ids, mins, from, to, limit, since }), ids);
+    const read = () => this.#call({ method: 'absorption', ids, mins, from, to, limit, since });
+    // A worker interruption rejects every pending read. Retry this read-only
+    // query once before the hub enters its minute-long failure backoff.
+    const result = await read().catch(async error => {
+      if (this.#failure) throw error;
+      await new Promise(resolve => setTimeout(resolve, 500));
+      return read();
+    });
+    const answer = parseAbsorptionAnswer(result, ids);
     if (!answer) throw new Error('the browser engine answered the absorption question with something else');
     return answer;
   }
