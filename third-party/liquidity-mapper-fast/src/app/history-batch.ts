@@ -45,7 +45,7 @@ async function save(entries:Stored[]){
     const keys=scan.result;
     for(let i=0;i<keys.length;i++){
       const key=String(keys[i]);
-      if(i<keys.length-192 || Number(key.split(':',1)[0])<=Date.now())store.delete(keys[i]!);
+      if(i<keys.length-96 || Number(key.split(':',1)[0])<=Date.now())store.delete(keys[i]!);
     }
   };
 }
@@ -73,7 +73,7 @@ export class HistoryBatch<T>{
       const days=['depth','footprint','flow'].includes(slice.kind)?1:7;
       return (slice.from+days*86400000)+':'+JSON.stringify([grant.uid,this.coin,slice]);
     });
-    const local=await Promise.race([lookup(keys).catch(()=>[]),new Promise<[]>(resolve=>setTimeout(()=>resolve([]),60))]);
+    const local=await Promise.race([lookup(keys).catch(()=>[]),new Promise<[]>(resolve=>setTimeout(()=>resolve([]),150))]);
     const pages=group.map(({slice},i)=>({...slice,version:local[i]?.version}));
     const response=await fetch(this.url,{method:'POST',credentials:'omit',redirect:'error',
       signal:AbortSignal.any([this.signal,AbortSignal.timeout(10000)]),
@@ -96,7 +96,7 @@ export class HistoryBatch<T>{
       group[i]!.resolve(data);
       if(rows!==null){
         const json=JSON.stringify(rows),key=keys[i]!;
-        if(json.length<=256*1024)writes.push({key,version,json,expires:Number(key.split(':',1)[0])});
+        if(json.length<=512*1024)writes.push({key,version,json,expires:Number(key.split(':',1)[0])});
       }
     }
     void save(writes).catch(()=>{});

@@ -334,7 +334,7 @@ export async function api<T = any>(path:string, options:RequestInit = {}):Promis
   const method = (options.method ?? 'GET').toUpperCase();
   if(initial){
     if(version!==initial.scope || sessionVersion!==initial.session || Date.now()>=initial.until ||
-      (method!=='GET' && path!=='/ops/activity'))clearWorkspacePrime();
+      (method!=='GET' && !['/ops/activity','/workspace/bookmarks'].includes(path)))clearWorkspacePrime();
     else if(method==='GET' && initial.values.has(path) && requestHeaders(options.headers).get('X-Coink-Language')===initial.language){
       const data=initial.values.get(path) as T;
       initial.values.delete(path);
