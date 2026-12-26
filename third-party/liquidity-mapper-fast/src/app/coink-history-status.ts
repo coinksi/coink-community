@@ -1,5 +1,5 @@
 import { webGet, type Fetcher } from '../shared/history.ts';
-import { resolveConfiguredUrl } from './env-url.ts';
+import { chartPages, mirror } from './candle-pages.ts';
 
 const futures = 'https://fapi.binance.com/fapi/v1/klines?';
 
@@ -36,7 +36,7 @@ export function withChartBackup(get: Fetcher, endpoint: string): Fetcher {
   };
 }
 
-const read = withChartBackup(webGet, resolveConfiguredUrl(import.meta.env?.VITE_CHART_KLINES_URL, ''));
+const read = chartPages(webGet, mirror);
 
 // Use the actual chart history request. A failed WebSocket or a CORS error
 // alone does not establish a country restriction.
