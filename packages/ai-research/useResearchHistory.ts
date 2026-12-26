@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { api, type Item } from '../../src/api';
+import { api, researchHistoryChanges, type Item } from '../../src/api';
 import { readAnalysisRecords } from '../../src/analysis-record-responses';
 import { compareSessions, type SessionSummary } from '../../shared/sessions';
 
@@ -8,13 +8,20 @@ type Results = { term: string; page: number; pages: number; items: SessionSummar
 
 // Keep the last successful result and its query together. A page request never
 // appends to a different query, even if a previous fetch ignores cancellation.
-export function useResearchHistory(query: string, sessions: Item[] = []) {
+export function useResearchHistory(query: string, sessions?: Item[]) {
   const term = query.trim();
   const [result, setResult] = useState<Results>();
   const [request, setRequest] = useState({ page: 1, revision: 0 });
   const [busy, setBusy] = useState(true);
   const [failed, setFailed] = useState(false);
-  const stamp = sessions.map(s => [s.id, s.updatedAt, s.metadataRevision, s.messageCount].join(':')).join(',');
+  const sidebar = sessions !== undefined;
+  useEffect(() => {
+    if (!sidebar) return;
+    const refresh = () => setRequest(old => ({page: 1, revision: old.revision + 1}));
+    researchHistoryChanges.addEventListener('started', refresh);
+    return () => researchHistoryChanges.removeEventListener('started', refresh);
+  }, [sidebar]);
+  const stamp = (sessions ?? []).map(s => [s.id, s.updatedAt, s.metadataRevision, s.messageCount].join(':')).join(',');
   const last = useRef({ term, stamp });
   const failedPage = useRef(1);
   useEffect(() => {
@@ -50,7 +57,7 @@ export function useResearchHistory(query: string, sessions: Item[] = []) {
   const fetchPage = (page: number) => setRequest(old => ({ page, revision: old.revision + 1 }));
   return {
     result, busy, failed,
-    stale: result ? result.term !== term : Boolean(term && sessions.length),
+    stale: result ? result.term !== term : Boolean(term && sessions?.length),
     more: Boolean(result && result.term === term && result.page < result.pages),
     next: () => { if (result && !busy) fetchPage(result.page + 1); },
     retry: () => fetchPage(failedPage.current),

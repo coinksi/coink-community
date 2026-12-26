@@ -110,6 +110,8 @@ function refreshCounter(saved: Counter, at: number): Counter {
 }
 type Pending = { tenant: string; queuedAt: number; resolve: (release: () => void) => void; reject: (error: unknown) => void; signal?: AbortSignal; timer: ReturnType<typeof setTimeout>; abort: () => void };
 export type ModelCallLease = { receipt: ModelCallReceipt; signal?: AbortSignal; finish: (outcome: ModelCallOutcome, usage?: ModelTokenUsage, httpStatus?: number) => void };
+type AdmissionLimits = Pick<ModelCapacityLimits, 'globalConcurrent' | 'globalQueued' | 'queueTimeoutMs'>;
+type StartupTicket = {key: string; release?: () => void};
 
 /** One process/fixed Durable Object owns concurrency. Counters survive its restart.
  * Multiple Node processes or multiple DO IDs require an external shared coordinator;
@@ -120,6 +122,8 @@ export function createModelGovernance(options: { path?: string; limits?: Partial
   let state: State | undefined, active=0, lastTenant='';const activeByTenant=new Map<string,number>(), queue: Pending[]=[];
   const checkEnabled=()=>{if(!enabled())throw new RuntimeError(503,'model_paused','Coink AI 已暂停新模型调用；历史记录与普通取数仍可使用。');};
   const history=receiptHistory(path,savedReceipt), activeReceipts=new Set<string>();
+  const startup = new AsyncLocalStorage<StartupTicket>();
+  let onStart: ((active: number) => void) | undefined;
   const read=()=>{
     if(state)return state;
     try { const raw=readFileSync(path,'utf8');if(raw.length>8*1024*1024)throw Error();const saved=stateSchema.parse(JSON.parse(raw));if(Object.keys(saved.tenants).length>limits.maxTenants)throw Error();
@@ -195,6 +199,28 @@ export function createModelGovernance(options: { path?: string; limits?: Partial
     });
   };
   return {
+    configure(next: AdmissionLimits, observe?: (active: number) => void) {
+      const {globalConcurrent, globalQueued, queueTimeoutMs} = next;
+      if (![globalConcurrent, globalQueued, queueTimeoutMs].every(Number.isSafeInteger) ||
+          globalConcurrent < limits.tenantConcurrent || globalConcurrent > 32 ||
+          globalQueued < limits.tenantQueued || globalQueued > 256 ||
+          queueTimeoutMs < 1 || queueTimeoutMs > 60000) throw new RangeError('Invalid model admission limits');
+      Object.assign(limits, {globalConcurrent, globalQueued, queueTimeoutMs});
+      onStart = observe;
+      drain();
+    },
+    load() {
+      return {active: activeReceipts.size, starting: active - activeReceipts.size, queued: queue.length,
+        limit: limits.globalConcurrent, queueLimit: limits.globalQueued, timeoutMs: limits.queueTimeoutMs};
+    },
+    // Only the first same-tenant call inherits the startup slot. The normal meter still owns billing.
+    async reserveStart(key: string, signal: AbortSignal) {
+      const ticket: StartupTicket = {key, release: await acquire(key, signal)};
+      return {
+        run: <T>(work: () => T) => startup.run(ticket, work),
+        release() { ticket.release?.(); ticket.release = undefined; },
+      };
+    },
     // Only an exact, fully-reported personal ledger for this UTC day can
     // release a previously over-reserved amount. Do not touch call counts.
     reconcilePersonal(id:string,rows:ReadonlyArray<Record<string,unknown>>){
@@ -232,7 +258,11 @@ export function createModelGovernance(options: { path?: string; limits?: Partial
     releaseUnsent,limits,agentCallCap:options.limits?.maxRunCalls??(researchBudgets.deep.steps+1),
     async call<T>(input:{runId:string;tenant:string;operation:ModelOperation;protocol:'responses'|'chat-completions';inputBytes:number;maxOutputTokens:number;signal?:AbortSignal;deadline?:number},action:(lease:ModelCallLease)=>Promise<T>):Promise<T>{
       const queuedAt=now();if(input.inputBytes>limits.maxInputBytes)throw new RuntimeError(413,'model_context_limit','模型请求正文超过容量上限，未截断内容或发送外部请求；请精简附件或问题。');
-      const release=await acquire(input.tenant,input.signal);let receipt:ModelCallReceipt|undefined;
+      const ticket = startup.getStore();
+      const inherited = ticket?.key === input.tenant ? ticket.release : undefined;
+      if (ticket && inherited) ticket.release = undefined;
+      const release = inherited ?? await acquire(input.tenant,input.signal);
+      let receipt:ModelCallReceipt|undefined;
       try{
         // Admission can wait in a queue; never renew the original business-run deadline.
         if(input.deadline!==undefined&&Date.now()>=input.deadline)throw new RuntimeError(429,'model_run_budget','本轮模型等待已达到原始时长上限，未启动新的外部调用；请新建请求。');
@@ -247,6 +277,7 @@ export function createModelGovernance(options: { path?: string; limits?: Partial
           try{ctx.start(receipt,route);}catch(e){state=undefined;throw e;}
         }
         activeReceipts.add(receipt.id);
+        try { onStart?.(activeReceipts.size); } catch { console.warn('Model concurrency metrics unavailable'); }
         try {
           const data=read();data.receipts.unshift(receipt);data.receipts.length=Math.min(data.receipts.length,limits.retainedReceipts);persist();
           ctx?.dispatch?.(receipt);
@@ -274,6 +305,9 @@ export function createModelGovernance(options: { path?: string; limits?: Partial
 
 let shared: ReturnType<typeof createModelGovernance> | undefined;
 const controller=()=>shared??=createModelGovernance();
+export const configureModelAdmission = (limits: AdmissionLimits, observe?: (active: number) => void) => controller().configure(limits, observe);
+export const modelAdmissionLoad = () => controller().load();
+export const reserveModelStart = (signal: AbortSignal) => controller().reserveStart(tenant(), signal);
 export const releaseUndispatchedQuota=(id:string,owner:string)=>controller().releaseUnsent(id,owner);
 export const modelCapacitySnapshot=()=>controller().snapshot();
 export const reconcilePersonalUsage=(id:string,rows:ReadonlyArray<Record<string,unknown>>)=>controller().reconcilePersonal(id,rows);

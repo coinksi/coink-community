@@ -19,6 +19,44 @@ function fixture(){
  return {storage:{files,openDatabase(){throw Error('unused')}},bytes:()=>bytes,data};
 }
 
+test('capacity changes drain waiters and a startup slot transfers once without billing twice', async () => {
+  await withPlatformStorage(fixture().storage, async () => {
+    const meter = createModelGovernance({now: clock});
+    const sizes: number[] = [];
+    const resize = (globalConcurrent: number) => meter.configure({globalConcurrent, globalQueued:128, queueTimeoutMs:30000}, n => sizes.push(n));
+    assert.throws(() => resize(33), RangeError);
+    resize(1);
+    const signal = AbortSignal.timeout(3000);
+    const first = await meter.reserveStart(uid(1), signal);
+    const second = meter.reserveStart(uid(2), signal);
+    assert.equal(meter.load().queued, 1);
+    resize(2);
+    const other = await second;
+    resize(1);
+    assert.equal(meter.load().starting, 2);
+    const cancel = new AbortController();
+    const waiting = meter.reserveStart(uid(1), cancel.signal);
+    cancel.abort();
+    await assert.rejects(waiting);
+    assert.equal(meter.load().queued, 0);
+    other.release();
+    assert.equal(meter.snapshot().site.dailyCalls, 0);
+    await first.run(async () => {
+      for (let i = 0; i < 2; i++) {
+        await meter.call({...input(1), signal}, async lease => {
+          assert.equal(meter.load().starting, 0);
+          assert.equal(meter.load().active, 1);
+          lease.finish('completed', sample());
+        });
+      }
+    });
+    first.release();
+    assert.deepEqual(sizes, [1, 1]);
+    assert.equal(meter.snapshot().site.dailyCalls, 2);
+    assert.equal(meter.load().active, 0);
+  });
+});
+
 test('reported usage handles omitted, matching and conflicting totals, without counting reasoning twice',async()=>{
  const f=fixture();
  await withPlatformStorage(f.storage,async()=>{
