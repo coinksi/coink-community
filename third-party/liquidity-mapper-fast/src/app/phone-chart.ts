@@ -7,8 +7,12 @@ import type { Fetcher } from '../shared/history.ts';
 export function phoneDefaults(state: AppState): void {
   if (typeof state.phoneHeat === 'boolean') return;
   state.phoneHeat = false;
-  state.show = { ...state.show, candles: true, book: true, profile: false, traded: false,
-    mirror: false, bubbles: false, volume: false, footprint: false, stats: false, cvd: false };
+  // The starter script also draws VWAP bands independently of the VWAP switch.
+  state.show = {
+    candles: true, book: true, script: false, profile: false, traded: false, depth: false,
+    oi: false, delta: false, ls: false, funding: false, footprint: false, stats: false,
+    lt: false, mirror: false, volume: false, bubbles: false, cvd: false, sizes: false,
+  };
   state.absorption = { ...state.absorption, on: false };
   state.liquidations = { ...state.liquidations, on: false };
   state.liqLevels = { ...state.liqLevels, on: false };
