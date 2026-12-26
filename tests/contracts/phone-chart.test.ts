@@ -5,7 +5,7 @@ import type { AppState } from '../../third-party/liquidity-mapper-fast/src/app/s
 
 test('phone preset migrates automatic overlays once and preserves later choices', () => {
   const state = {
-    show: { bubbles: true, volume: true, footprint: true, traded: true, profile: true },
+    show: { bubbles: true, volume: true, footprint: true, traded: true, profile: true, script: true, depth: true },
     absorption: { on: true, sdMinutes: 30 }, vwap: { on: true }, liqLevels: { on: true },
     keyLevels: { on: true }, liquidations: { on: true }, tpo: { on: true },
   } as AppState;
@@ -17,7 +17,9 @@ test('phone preset migrates automatic overlays once and preserves later choices'
   }
   assert.equal(state.absorption.sdMinutes, 30);
   state.absorption.on = true;
+  state.show.script = true;
   phoneDefaults(state);
+  assert.equal(state.show.script, true);
   assert.equal(state.absorption.on, true);
 });
 
