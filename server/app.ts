@@ -401,7 +401,12 @@ export function createApp(store = new Store(), _legacyExchangeDeps: unknown = {}
     }
     // The v1 server rejects this delivery value instead of stripping study and billing an ordinary analysis.
     if(req.body?.delivery==='study-events'&&[2,3].includes(req.body.study?.version))req.body.delivery='events';
-    const input = analyzeSchema.extend({ study:studyRequest.optional(),instructionOptions: instructionOptionsSchema.optional(), chartRunId: z.string().min(1).max(200).optional(), chartUndo: chartUndoBindingSchema.optional(),chartCorrection:chartUndoBindingSchema.optional() }).parse(req.body), existingSession = input.sessionId ? store.data.sessions.find(s => s.id === input.sessionId) : undefined;
+    const input = analyzeSchema.extend({ study:studyRequest.optional(),instructionOptions: instructionOptionsSchema.optional(), chartRunId: z.string().min(1).max(200).optional(), chartUndo: chartUndoBindingSchema.optional(),chartCorrection:chartUndoBindingSchema.optional() }).parse(req.body);
+    // A resume from the original draft can precede navigation to its saved chat.
+    const prior = agent?.resume ? analysisReceipt(agent.resume) : undefined;
+    const cp = prior?.checkpoint;
+    if (!input.sessionId && cp?.session) input.sessionId = cp.session;
+    const existingSession = input.sessionId ? store.data.sessions.find(s => s.id === input.sessionId) : undefined;
     const receiptId=agent?.receipt??input.study?.receipt;
     if(receiptId){
       const question=attachMarket.receipt(receiptId,store.path,req)?.question;
@@ -458,7 +463,7 @@ export function createApp(store = new Store(), _legacyExchangeDeps: unknown = {}
       input.memoryOptions = { ...memoryRequestOptions(input.memoryOptions ?? inherited ?? {}), reconfirmHistoricalConstraints: input.memoryOptions?.reconfirmHistoricalConstraints === true };
     }
     const excludePersonal = input.memoryOptions?.personalDataMode === 'exclude-all';
-    const sessionId = existingSession?.id ?? randomUUID();
+    const sessionId = existingSession?.id ?? (agent ? input.requestId! : randomUUID());
     // Task normalization may consume phrases such as “本次不做空”. Scope is
     // bound to the original message that will be saved, so later history cannot
     // reintroduce a temporary instruction after its normalized text is gone.
@@ -535,6 +540,8 @@ export function createApp(store = new Store(), _legacyExchangeDeps: unknown = {}
     const runId = input.requestId ?? randomUUID(), runKey = store.path + ':' + (input.sessionId ?? runId), requestKey = store.path + ':' + runId;
     const priorRequest = analysisReceipt(runId);
     if (priorRequest || savedAnalysis(runId)) { res.status(409).json({ error: priorRequest?.error || '此请求已处理或正在处理，请先核对原结果；未重复执行分析。', code: 'analysis_request_used' }); return; }
+    if (agent && !existingSession && store.data.sessions.some(s => s.id === sessionId))
+      throw new RuntimeError(409,'analysis_request_used','该对话已存在，请打开原对话。');
     if (!studyOnly && !teachingOnly && !usingSavedChart && !undoing && !correcting && !input.chartSnapshot)
       throw new RuntimeError(400, 'chart_snapshot_required', '请等当前图表加载后重新发送。本轮分析需要提交图表快照。');
     // Reject unusable public snapshots before starting NDJSON or recording a possibly billed request.
@@ -547,13 +554,12 @@ export function createApp(store = new Store(), _legacyExchangeDeps: unknown = {}
       res.status(429).json({error:'当前分析任务较多，请等待已有任务完成后重试'});
       return;
     }
-    const prior=agent?.resume?analysisReceipt(agent.resume):undefined,cp=prior?.checkpoint;
     const questionHash=createHash('sha256').update(originalMessage).digest('hex');
     if(agent?.resume&&(!cp||cp.restricted||cp.questionHash!==questionHash||!prior||!['failed','interrupted'].includes(prior.status)||cp.at<Date.now()-86400000||cp.market!==agent.market||cp.tf!==agent.tf||cp.session!==input.sessionId||!agent.freeOnly||agent.receipt||agent.reuse||agent.compare))throw new RuntimeError(409,'checkpoint_changed','请核对原会话和市场 / Check session and market');
     analysisRuns.add(runKey);
     analysisRequests.add(requestKey);
     const controller = new AbortController(), signal = controller.signal;
-    const point:import('../shared/types.ts').StudyCheckpoint={questionHash,restricted:!!agent?.receipt,at:Date.now(),seq:0,market:agent?.market??'',tf:agent?.tf??'',session:input.sessionId,answer:cp?.answer??'',evidence:cp?.evidence??[]};
+    const point:import('../shared/types.ts').StudyCheckpoint={questionHash,restricted:!!agent?.receipt,at:Date.now(),seq:0,market:agent?.market??'',tf:agent?.tf??'',session:sessionId,answer:cp?.answer??'',evidence:cp?.evidence??[]};
     const drafts=agent && edition?.researchDrafts;
     const task=agent&&edition?replay172(controller,point,()=>{
       assertRequestAccess();
@@ -570,15 +576,19 @@ export function createApp(store = new Store(), _legacyExchangeDeps: unknown = {}
     const disconnect = () => { if(!task&&!res.writableEnded)controller.abort() };
     res.on('close', disconnect); req.on('aborted', disconnect);
     const emit=(type:string,payload:object)=>{if(input.delivery!=='events'||signal.aborted)return;const line=task?task.append(type,payload,runId):JSON.stringify({type,requestId:runId,...payload});if(line&&!res.destroyed&&!res.writableEnded)res.write(line+'\n')};
-    if (input.delivery === 'events') { res.status(200).set({ 'Content-Type': 'application/x-ndjson; charset=utf-8', 'X-Accel-Buffering': 'no' }); res.flushHeaders(); }
+    if (input.delivery === 'events') {
+      res.status(200).set({ 'Content-Type': 'application/x-ndjson; charset=utf-8', 'X-Accel-Buffering': 'no' });
+      if (!agent || existingSession) res.flushHeaders();
+    }
     const heartbeat = input.delivery === 'events' ? setInterval(() => emit('heartbeat', {}), 10000) : undefined;
     heartbeat?.unref();
-    const initialCount = existingSession?.messages.length ?? 0;
+    let activeSession = existingSession;
+    let initialCount = existingSession?.messages.length ?? 0;
     const studyRevision=store.data.settings.revision;
     const checkResearch=()=>{
       signal.throwIfAborted();assertRequestAccess();
       if (remote && !agentEnabled(req)) throw new RuntimeError(403,'agent_paused','托管研究授权已失效');
-      if(studyRevision!==store.data.settings.revision||existingSession&&(!store.data.sessions.includes(existingSession)||existingSession.messages.length!==initialCount))throw new RuntimeError(409,'study_changed','会话或模型设置已变化 / Session or model changed');
+      if(studyRevision!==store.data.settings.revision||activeSession&&(!store.data.sessions.includes(activeSession)||activeSession.messages.length!==initialCount))throw new RuntimeError(409,'study_changed','会话或模型设置已变化 / Session or model changed');
     };
     const research=async(chart=studyChart,structures=chart?.structures):Promise<MarketStudy>=>{
       checkResearch();
@@ -650,13 +660,28 @@ export function createApp(store = new Store(), _legacyExchangeDeps: unknown = {}
       // call. Consume the original checkpoint in the same write as its successor.
       if(agent?.resume){const original=store.data.analysisRequests?.find(r=>r.id===agent.resume);if(original)delete original.checkpoint}
       for(const old of store.data.analysisRequests??[])if(old.checkpoint&&old.checkpoint.at<Date.now()-86400000)delete old.checkpoint;
+      // Commit the first question with the receipt so the chat can be reopened mid-stream.
+      if (agent && !activeSession) {
+        const at = now();
+        activeSession = {
+          id: sessionId, title: newSessionTitle(input.symbol, input.interval, 'CoinK AI', originalMessage),
+          symbol: input.symbol, interval: input.interval, method: input.method, createdAt: at, updatedAt: at,
+          messages: [{id: randomUUID(), role: 'user', content: originalMessage, createdAt: at}],
+        };
+        initialCount = activeSession.messages.length;
+        store.data.sessions.unshift(activeSession);
+      }
       (store.data.analysisRequests ??= []).unshift({...(task?{checkpoint:drafts?{...point}:point}:{}), id: runId, status: 'running', createdAt: now(), ...(undoing?{operation:historyAction === 'redo' ? 'chart-redo' as const : 'chart-undo' as const}:{}) });
       store.save();
+      // Send a first frame after persistence, even when the model takes time to start.
+      if (agent && !existingSession) emit('heartbeat', {});
       if(agent?.resume)drafts?.clear(agent.resume);
       if(agent){
         checkResearch();
         if(task && req.get('X-CoinK-Research-Files')==='1')edition?.researchEvents?.(agentStart,emit,task.draft);
-        const session:Session=existingSession??{id:sessionId,title:newSessionTitle(input.symbol,input.interval,'CoinK AI',originalMessage),symbol:input.symbol,interval:input.interval,method:input.method,createdAt:now(),updatedAt:now(),messages:[]};
+        const session = activeSession!;
+        const firstQuestion = !existingSession || (session.messages.length === 1 &&
+          session.messages[0].role === 'user' && session.messages[0].content === originalMessage);
         const settings=edition?hostedRuntimeSettings(store.data.settings):{...store.data.settings};
         if(!agent.preferences.modelId)requireAnalysisModel(settings);
         if (agent.preferences.team && !edition?.researchRuntime) throw new RuntimeError(409,'team_unavailable','多智能体当前不可用');
@@ -666,7 +691,7 @@ export function createApp(store = new Store(), _legacyExchangeDeps: unknown = {}
           checkResearch();
         }
         if(agent.receipt&&(agent.reuse||!attachMarket.receipt(agent.receipt,store.path,req)))throw new RuntimeError(409,'purchase_expired','数据解读凭证已过期 / Expired data');
-        const result=await investigate({runtime:edition?.researchRuntime,compute:agent.preferences.quant?edition?.quantCompute:undefined,input:agent,question:originalMessage,resume:cp?{answer:cp.answer,evidence:cp.evidence,at:cp.at}:undefined,checkpoint:task?.checkpoint,session:{...session,symbol:input.symbol,interval:input.interval,method:input.method},runId,settings,signal,guard:checkResearch,wire,
+        const result=await investigate({runtime:edition?.researchRuntime,compute:agent.preferences.quant?edition?.quantCompute:undefined,input:agent,question:originalMessage,resume:cp?{answer:cp.answer,evidence:cp.evidence,at:cp.at}:undefined,checkpoint:task?.checkpoint,session:{...session,messages:firstQuestion?[]:session.messages,symbol:input.symbol,interval:input.interval,method:input.method},runId,settings,signal,guard:checkResearch,wire,
           localReview:!edition,directory:()=>attachMarket.directory(req,store.path),querySource:(id,params,signal)=>{task?.restrict();return attachMarket.research(req,store.path,id,params,signal)},stepLimit:edition?.researchSteps?.(),paid:agent.receipt?()=>attachMarket.receipt(agent.receipt!,store.path,req):undefined,
           authorizeChart:source=>{if(!existingSession?.messages.some(m=>m.agent&&m.analysis===source)){assertMemoryChart(source);assertScopedChartContext(source,scopedInstructions)}},
           send:delta=>emit('study-delta',{delta}),progress:(text,tools)=>emit('status',{stage:'study',text,tools}),
@@ -675,11 +700,11 @@ export function createApp(store = new Store(), _legacyExchangeDeps: unknown = {}
         checkResearch();
         try{edition?.researchStats?.(runId,result.agent)}catch{console.warn('Research metrics unavailable')}
         const message:ChatMessage={id:randomUUID(),role:'assistant',createdAt:now(),...result};
-        if(existingSession&&!store.data.sessions.includes(existingSession))throw new RuntimeError(409,'session_deleted','会话已删除');
+        if(!store.data.sessions.includes(session))throw new RuntimeError(409,'session_deleted','会话已删除');
         if(input.symbol!==session.symbol)session.multiMarket=true;
         if(session.archived){session.archived=false;session.metadataRevision=(session.metadataRevision??0)+1}
-        session.messages.push({id:randomUUID(),role:'user',content:originalMessage,createdAt:now()},message);session.updatedAt=now();
-        if(!existingSession)store.data.sessions.unshift(session);
+        if(!firstQuestion)session.messages.push({id:randomUUID(),role:'user',content:originalMessage,createdAt:now()});
+        session.messages.push(message);session.updatedAt=now();
         const done=store.data.analysisRequests!.find(r=>r.id===runId)!;done.status='completed';delete done.checkpoint;if(prior)delete prior.checkpoint;store.save();
         drafts?.clear(runId);
         emit('result',{requestId:runId,sessionId,message,analysis:message.analysis});res.end();return;
