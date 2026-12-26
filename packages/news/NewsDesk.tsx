@@ -1,4 +1,5 @@
 import './desk.css';
+import { workspaceMode } from '@coink/edition';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowUpRight, Check, Crosshair, Sparkles, Star } from 'lucide-react';
 import { api } from '../../src/api';
@@ -93,6 +94,11 @@ export function NewsDesk({ active, query, analyze, locate, readStory, onLatest }
     </div>
     <div className="desk18-scopes">
       {scopes.map(([id, label]) => <button key={id} aria-pressed={scope === id} onClick={() => setScope(id)}>{label}<small>{items.filter(i => inScope(i, id)).length}</small></button>)}
+      {!workspaceMode.hosted && (
+        <a className="button small" href="https://coink.si/?view=developer#news-api" target="_blank" rel="noopener noreferrer">
+          {t('去官网申请新闻 API 额度', 'Request news API access')} <ArrowUpRight size={14} />
+        </a>
+      )}
       {!!routine.length && <button className="desk18-quiet" aria-pressed={quiet} onClick={hush} title={t('只影响 Upbit、Bithumb 的充值与提现公告；下架、交易暂停和自选币种始终显示', 'Upbit and Bithumb deposit and withdrawal notices only. Delistings, trading halts and starred assets always show')}>{quiet ? t('已隐藏韩所充提', 'Korean transfers hidden') : t('隐藏韩所充提', 'Hide Korean transfers')}<small>{routine.length}</small></button>}
       {asset && <button aria-pressed onClick={() => setAsset('')} aria-label={t(`取消 ${asset} 筛选`, `Clear ${asset} filter`)}>{asset} ×</button>}
     </div>
