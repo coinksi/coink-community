@@ -549,7 +549,8 @@ export function createApp(store = new Store(), _legacyExchangeDeps: unknown = {}
     // A remote runtime enforces the execution limit independently of queued HTTP requests.
     const remote=!!agent && !!edition?.researchRuntime;
     const inWorkspace=[...analysisRuns].filter(key=>key.startsWith(store.path+':')).length;
-    if (analysisRuns.size >= (remote?20:8) || inWorkspace >= (remote?1:2)) {
+    const streamLimit = remote ? edition?.researchConcurrency?.() ?? 20 : 8;
+    if (!Number.isSafeInteger(streamLimit) || analysisRuns.size >= Math.min(streamLimit, 100) || inWorkspace >= (remote?1:2)) {
       res.setHeader('Retry-After','10');
       res.status(429).json({error:'当前分析任务较多，请等待已有任务完成后重试'});
       return;
