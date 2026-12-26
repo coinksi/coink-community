@@ -26,6 +26,7 @@ export interface ModelAdapter {
   quantCompute?: QuantCompute;
   canCompute?: (req:Request)=>boolean;
   researchSteps?: () => number;
+  researchConcurrency?: () => number;
   researchRuntime?: ResearchRuntime;
   classifyResearch?: (question:string,signal:AbortSignal)=>Promise<'quick'|'standard'>;
 }
