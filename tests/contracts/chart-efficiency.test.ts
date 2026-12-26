@@ -4,7 +4,42 @@ import {HistoryBatch} from '../../third-party/liquidity-mapper-fast/src/app/hist
 import {ViewportHistory} from '../../third-party/liquidity-mapper-fast/src/app/viewport-history.ts';
 import {createStatePolling} from '../../src/state-polling.ts';
 
+import {FootprintRecorder, type FootprintMinuteRow} from '../../third-party/liquidity-mapper-fast/src/shared/footprint.ts';
+import {flowRows} from '../../third-party/liquidity-mapper-fast/src/app/measures/model.ts';
+import {stripBars} from '../../third-party/liquidity-mapper-fast/src/app/measures/volume-strip.ts';
+
 const minute=60000;
+test('size panel joins 59 closed minutes with the live minute even with footprint cells hidden',async context=>{
+  const end=1800000000000, inst='binance:BTCUSDT';
+  context.mock.timers.enable({apis:['Date'],now:end+15000});
+  const view=new ViewportHistory('BTC');
+  const row=(t:number):FootprintMinuteRow=>({inst,t,step:1,bins:[],
+    stats:{buyN:1,sellN:0,buy:[10,0,0,0,0,0,0,0],sell:Array(8).fill(0),v:2,big:[]},
+    sum:{buy:10,sell:0,buyCoin:0.0002,sellCoin:0,lo:50000,hi:50000,counted:true}});
+  const start=end-59*minute;
+  Object.assign(view,{range:async(kind:string,from:number)=>{
+    assert.equal(kind,'sizes');assert.equal(from,start);
+    return Array.from({length:59},(_,i)=>[start+i*minute,{data:[row(start+i*minute)]}]);
+  }});
+  const live=new FootprintRecorder({load:()=>[{...row(end),bins:[[50000,10,0,1,0]]}],save(){},close(){}});
+  const history=await view.sizeHistory([inst],[1,60]);
+  const sizes=live.sizes([inst],[1,60],[],[...history,row(end),row(start)]);
+  assert.deepEqual(sizes.windows.map(w=>[w.seen,w.stats,w.buy[0]]),[[1,1,10],[60,60,600]]);
+  assert.equal(live.sizes([inst],[60]).windows[0]!.seen,1);
+  const local=live.queryMany([inst],start,end+minute,minute,1,[],undefined,false,true);
+  const bars=await view.footprints(local,inst,minute,start,end+minute,1,[],undefined,false,true);
+  assert.equal(bars.bars.length,60);
+});
+
+test('only completed bars can use exchange volume to cover a display gap',()=>{
+  const start=1800000000000, now=start+90000;
+  const rows=flowRows([],start,now,minute,now);
+  const bars=stripBars([[start,10,10,10,10,5],[start+minute,10,10,10,10,4]],minute,rows,start,now,start,now,
+    ()=>({x:1,w:1}),()=>undefined,false,false,true);
+  assert.deepEqual(bars.map(bar=>bar.source),['candle','gap']);
+  assert.equal(bars[0]!.buy+bars[0]!.sell,50);
+});
+
 test('batch display reads share transport, renew once, and cancel before dispatch',async context=>{
   let requests=0;
   const display=new AbortController();

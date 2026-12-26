@@ -426,7 +426,8 @@ export class BrowserSource implements DataSource, VenueControl {
     return answer;
   }
   async sizes(ids: string[], windows: number[], cuts: readonly number[] = []): Promise<SizesAnswer> {
-    const answer = parseSizes(await this.#call({ method: 'sizes', ids, windows, cuts: [...cuts] }), windows, cuts.length);
+    const history = await this.viewport?.sizeHistory(ids, windows).catch(() => undefined);
+    const answer = parseSizes(await this.#call({ method: 'sizes', ids, windows, cuts: [...cuts], history }), windows, cuts.length);
     if (!answer) throw new Error('the browser engine answered the sizes question with something else');
     return answer;
   }

@@ -207,7 +207,7 @@ async function answer(call: RpcCall, run: Engine): Promise<{ result: unknown; tr
       const local = run.flows.minutes(call.ids, call.from, call.to);
       return { result: publicFlow ? await publicFlow.merge(call.ids, local) : local, transfer: [] };
     }
-    case 'sizes': return { result: run.sizes(call.ids, call.windows, call.cuts ?? []), transfer: [] };
+    case 'sizes': return { result: run.sizes(call.ids, call.windows, call.cuts ?? [], call.history), transfer: [] };
     case 'profile': return { result: run.profile(call.ids, call.from, call.to, call.rowStep), transfer: [] };
     case 'oiProfile': return { result: await run.oiProfile(call.ids, call.from, call.to, call.rowStep), transfer: [] };
     case 'range': return { result: run.range(call.ids, call.from, call.to, call.band, call.rowStep), transfer: [] };
