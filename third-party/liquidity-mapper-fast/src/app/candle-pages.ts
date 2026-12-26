@@ -38,18 +38,53 @@ async function save(series:string, step:number, rows:Row[]) {
   }
 }
 
+type PendingPage = { controller: AbortController; result: Promise<Row[]>; readers: number };
+
+// Each viewport owns its wait. Only the last cancellation can stop the shared fetch.
+function joinPage(page: PendingPage, signal?: AbortSignal): Promise<Row[]> {
+  page.readers++;
+  if (!signal) return page.result;
+  return new Promise((resolve, reject) => {
+    const cancel = () => {
+      reject(signal.reason);
+      if (--page.readers === 0) page.controller.abort(signal.reason);
+    };
+    page.result.then(resolve, reject).finally(() => signal.removeEventListener('abort', cancel));
+    if (signal.aborted) cancel();
+    else signal.addEventListener('abort', cancel, { once: true });
+  });
+}
+
 export function chartPages(get:Fetcher, endpoint:string):Fetcher {
   if (!endpoint) return get;
-  const pending=new Map<string,Promise<Row[]>>();
+  let limitedUntil = 0;
+  async function readPage(params:URLSearchParams, signal:AbortSignal) {
+    if (performance.now() >= limitedUntil) {
+      try { return await get(futures + params, {signal}); }
+      catch (error) {
+        signal.throwIfAborted();
+        const {status,body} = error as {status?:number;body?:string};
+        if (/restricted location/i.test(body ?? '')) throw error;
+        if (status === 429 || status === 418) {
+          limitedUntil = performance.now() + (status === 418 ? 120000 : 60000);
+        } else if (!status || status < 500) throw error;
+      }
+    }
+    return get(endpoint+'?'+params,{signal});
+  }
+  const pending=new Map<string,PendingPage>();
   return async (url,init)=>{
     if (!url.startsWith(futures) || init?.method && init.method!=='GET') return get(url,init);
     const query=new URL(url).searchParams, symbol=query.get('symbol')??'', interval=query.get('interval')??'';
     const step=(minutes.get(interval)??0)*60000, count=Number(query.get('limit'));
+    if (!['BTCUSDT','ETHUSDT'].includes(symbol) || !step || !Number.isInteger(count) || count<=0 || count>1500) return get(url,init);
     const end=Math.floor(Number(query.get('endTime'))/step)*step;
-    if (!['BTCUSDT','ETHUSDT'].includes(symbol) || !step || !Number.isInteger(count) || count<=0 || count>1500 || end<Date.now()-week) return get(url,init);
+    // At unsafe magnitudes adding one interval may leave the cursor unchanged.
+    if (!Number.isSafeInteger(end) || end<Date.now()-week) return get(url,init);
+    const signal=init?.signal;
+    signal?.throwIfAborted();
     const start=end-(count-1)*step, series=[endpoint,symbol,interval].join('|');
     const rows=new Map((await cached(series,start,end).catch(()=>[])).map(row=>[row[0],row]));
-    const signal=init?.signal;
     signal?.throwIfAborted();
     let cursor=start, requests=0;
     while(cursor<=end){
@@ -61,22 +96,23 @@ export function chartPages(get:Fetcher, endpoint:string):Fetcher {
       const last=cursor-step;
       const params=new URLSearchParams({symbol,interval,endTime:String(last),limit:String((last-first)/step+1)});
       const address=endpoint+'?'+params;
-      let task=pending.get(address);
-      if(!task){
-        task=get(address,signal?{signal}:undefined).then(data=>{
+      let page=pending.get(address);
+      if(!page || page.controller.signal.aborted){
+        const controller=new AbortController();
+        const result=readPage(params,controller.signal).then(data=>{
+          controller.signal.throwIfAborted();
           if(!Array.isArray(data)||!data.length||data.some(row=>!Array.isArray(row)||row.length!==12||!Number.isSafeInteger(row[0])||row[0]<first||row[0]>last||row[0]%step))throw Error('Invalid chart response');
           void save(series,step,data as Row[]).catch(()=>{});
           return data as Row[];
-        }).finally(()=>pending.delete(address));
-        pending.set(address,task);
+        }).finally(()=>{
+          if (pending.get(address)?.controller === controller) pending.delete(address);
+        });
+        page={controller,result,readers:0};
+        pending.set(address,page);
       }
-      try { for(const row of await task)rows.set(row[0],row); }
-      catch(error){
-        if(signal?.aborted || [401,403,451].includes((error as {status?:number}).status??0))throw error;
-        return get(url,init);
-      }
+      for(const row of await joinPage(page,signal))rows.set(row[0],row);
+      signal?.throwIfAborted();
     }
-    signal?.throwIfAborted();
     return [...rows.values()].sort((a,b)=>a[0]-b[0]);
   };
 }

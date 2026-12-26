@@ -19,12 +19,13 @@ export const BURST_DEFAULTS: Readonly<BurstOptions> = { windowSec: 10, baselineS
 export function burst(series: FlowSeries, nowSec: number, options: BurstOptions = BURST_DEFAULTS): Burst | null {
   const { windowSec, baselineSec, k, minUsd } = options;
   const span = series.span; if (!span || span.last < nowSec - windowSec) return null;
-  const delta = series.delta(nowSec - windowSec + 1, nowSec);
+  // The research window ends at nowSec (exclusive). FlowSeries includes both endpoints.
+  const delta = series.delta(nowSec - windowSec, nowSec - 1);
   if (Math.abs(delta) < minUsd) return null;
   const count = Math.floor(baselineSec / windowSec); if (count < 12) return null;
   let sum = 0, sumSq = 0, n = 0;
   for (let i = 1; i <= count; i++) {
-    const end = nowSec - i * windowSec, start = end - windowSec + 1;
+    const end = nowSec - i * windowSec - 1, start = end - windowSec + 1;
     if (start < span.first) break;
     const d = series.delta(start, end); sum += d; sumSq += d * d; n++;
   }

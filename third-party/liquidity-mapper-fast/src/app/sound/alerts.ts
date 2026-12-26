@@ -215,7 +215,7 @@ export class Alerts {
         // The sentence as it fires (in dollars), and what it names for the Recent list: the burst's delta, in coins too (units.ts).
         const words = (delta: string): string => t('{venue} {kind}: {delta} of taker flow in 10 s', { venue: venueLabel(id), kind: kind === 'spot' ? t('spot') : t('perp'), delta });
         this.#fire(now, 'flow', 'flow-burst', found.delta > 0 ? 'buy' : 'sell', words(signedUsd(found.delta)), `flow:${id}`, FLOW_COOLDOWN_MS, undefined,
-          () => ({ usd: found.delta, coins: windowCoinDelta(series, nowSec - found.windowSec + 1, nowSec), signed: true, words }));
+          () => ({ usd: found.delta, coins: windowCoinDelta(series, nowSec - found.windowSec, nowSec - 1), signed: true, words }));
       }
       this.onChange();
     }
