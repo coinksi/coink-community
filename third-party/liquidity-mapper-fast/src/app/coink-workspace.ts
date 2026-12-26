@@ -1,4 +1,6 @@
 import './coink-news-marker.css';
+import { isPhone } from './device.ts';
+import { phoneDefaults } from './phone-chart.ts';
 import { historyHint } from './coink-history-status.ts';
 import {DrawingLayer} from './coink-drawings.ts';
 import {switchLanguage} from './i18n-load.ts';
@@ -32,6 +34,7 @@ function palette(theme:unknown) {
 }
 export function prepareTerminal(store: Store, params:URLSearchParams, choice:CoinChoice) {
   if (!embedded()) return;
+  if (isPhone()) phoneDefaults(store.state);
   const venue=params.get('venue'), interval=params.get('tf');
   // Extra SDK markets aren't in the original coin catalogue. Hub.start also
   // requires an exact match in this coin's boot list before selecting one.
@@ -51,9 +54,13 @@ export function connectTerminal(store:Store, heat:HeatPane, ladder:LadderPane, h
   if (!embedded()) return;
   hub.exactMarket=true;
   const viewport=hub.source instanceof BrowserSource ? hub.source.viewport : null;
+  if (isPhone()) heat.heatVisible=store.state.phoneHeat===true;
+  else if (viewport) heat.heatVisible=false;
   if(viewport){
-    heat.heatVisible=false;
+    viewport.heat=heat.heatVisible;
     viewport.footprint=store.state.show.footprint;
+  }
+  if (viewport || isPhone()) {
     hub.visibleBars=()=>{
       const width=TIMEFRAMES[store.state.timeframe]??60000;
       const bars=(Math.min(Date.now(),heat.view.t1)-heat.view.t0)/width;
@@ -300,6 +307,7 @@ export function connectTerminal(store:Store, heat:HeatPane, ladder:LadderPane, h
       obi=!!enabled; setObi(obi);
       if (obi && !store.state.show.book) store.set({show:{...store.state.show,book:true}});
     } else if (action==='heat') {
+      if (isPhone()) store.set({phoneHeat:!!enabled});
       heat.heatVisible=!!enabled;
       if(viewport){viewport.heat=heat.heatVisible;hub.refreshDepth();}
       heat.invalidate();
@@ -319,6 +327,11 @@ export function connectTerminal(store:Store, heat:HeatPane, ladder:LadderPane, h
     if(viewport){
       viewport.footprint=store.state.show.footprint;
       if(c.has('marketId')||c.has('timeframe')||c.has('replay'))viewport.cancel();
+    }
+    if(c.has('phoneHeat') && isPhone() && heat.heatVisible!==s.phoneHeat){
+      heat.heatVisible=!!s.phoneHeat;
+      if(viewport){viewport.heat=heat.heatVisible;hub.refreshDepth();}
+      heat.invalidate();publish();
     }
     if(c.has('liqLevels')||c.has('show')||c.has('depthSource'))layers();
     if(c.has('levels'))reader.sample();

@@ -141,7 +141,7 @@ export class CoinkPhone {
   note(text: string): boolean {
     if (!this.#on) return false;
     if (this.#note.textContent !== text) this.#note.textContent = text;
-    setHidden(this.#note, !text); return true;
+    setHidden(this.#note, !text || !this.host.store.state.liqLevels.on); return true;
   }
 
   open(tab: DockTab): void {
@@ -270,7 +270,7 @@ export class CoinkPhone {
     }
     const span = spanOnPhone(s.cvd.span), to = Math.floor(Date.now() / 1000), from = to - CVD_SPAN_MS[span] / 1000;
     let net = 0, found = false;
-    if (has('flow') && !s.replay) {
+    if (has('flow') && s.show.cvd && !s.replay) {
       const ids = flowIds(s, hub.flow.ids);
       void hub.ensureFlow(ids, from * 1000);
       for (const lane of aggregateFamilies(hub.flow, ids, id => kindOf(s.markets, id)).aggregate.flatMap(f => f.lanes)) {
@@ -280,7 +280,7 @@ export class CoinkPhone {
     }
     setHidden(this.#flow, !found);
     if (found) write(this.#flow, `<span>${t('Flow')} ${span}</span><b class="${net < 0 ? 'ask' : 'bid'}">${signedAmount(net)}</b>`);
-    const standing = has('liq') && !s.replay && hub.liqLevels.state === 'ready' ? hub.liqLevels.standing() : null, price = dollarPriceOf(s);
+    const standing = s.liqLevels.on && has('liq') && !s.replay && hub.liqLevels.state === 'ready' ? hub.liqLevels.standing() : null, price = dollarPriceOf(s);
     setHidden(this.#liq, !standing || !(price > 0));
     if (standing && price > 0) {
       let range = 0.025;
@@ -316,6 +316,17 @@ export class CoinkPhone {
       for (const b of nav.children) b.setAttribute('aria-selected', String(b.textContent === name(at)));
       sheet.body.scrollTop = 0;
     };
+    const heat = sections.find(section => name(section) === t('Heatmap'));
+    if (heat) {
+      const { store } = this.host;
+      const toggle = el('button', { type: 'button', class: 'ckp-heat-toggle', textContent: say('显示热力图', 'Show heatmap') });
+      toggle.setAttribute('aria-pressed', String(!!store.state.phoneHeat));
+      toggle.onclick = () => {
+        store.set({ phoneHeat: !store.state.phoneHeat });
+        toggle.setAttribute('aria-pressed', String(store.state.phoneHeat));
+      };
+      heat.querySelector('h4')?.after(toggle);
+    }
     const rank = [t('Panels'), t('Chart'), t('Heatmap'), t('Venues'), t('Tape'), t('Alerts'), t('Appearance'), t('Tools')];
     for (const s of [...sections].sort((a, b) => rank.indexOf(name(a)) - rank.indexOf(name(b)))) nav.append(el('button', { type: 'button', role: 'tab', textContent: name(s), onclick: event => { show(s); (event.currentTarget as HTMLElement).scrollIntoView({ block: 'nearest', inline: 'center' }); } }));
     // Folding the old top bar and the note about its tabs mean nothing here.
