@@ -258,10 +258,11 @@ export function createApp(store = new Store(), _legacyExchangeDeps: unknown = {}
   mountEditor();
   const visibleAlerts = (alerts: Alert[]) => marketSnapshot === getMarket ? alerts.map(alert => alert.enabled
     ? { ...alert, baseline: null, monitoringGap: true, lastError: '服务端行情已停用，价格预警暂停。' } : alert) : alerts;
-  app.get('/api/bootstrap', (_req, res) => {
+  app.locals.workspaceBootstrap = () => {
     const data = store.publicData();
-    res.json({ ...data, alerts: visibleAlerts(data.alerts) });
-  });
+    return { ...data, alerts: visibleAlerts(data.alerts) };
+  };
+  app.get('/api/bootstrap', (_req, res) => { res.json(app.locals.workspaceBootstrap()); });
   // Preserve legacy stored credentials without exposing a private adapter path.
   app.use('/api/exchange', (_req, _res) => {
     throw new RuntimeError(403, 'mvp_private_exchange_disabled', '交易所私有账户未接入。请使用手工台账记录资产和交易。');
@@ -295,16 +296,18 @@ export function createApp(store = new Store(), _legacyExchangeDeps: unknown = {}
   const agentEnabled=(req:express.Request)=>process.env.COINK_STUDY_ENABLED!=='0'&&process.env.COINK_AGENT_V4!=='0'&&(!edition||edition.allows?.(req,'agent')===true);
   const browserRead=mountInspection(app,()=>store.path);
   attachSessionRoutes(app, store);
-  app.get('/api/study/models',(req,res)=>{
+  app.locals.studyModels = (req:express.Request)=>{
     const enabled=process.env.COINK_STUDY_ENABLED!=='0';
-    res.set('Cache-Control','no-store');
     const route=enabled&&edition?chosenRoute():undefined;
     const personal={...(route?{mainModel:route.model,defaultEffort:route.effort}:{}),
       research:{stepCap:executionBudget('deep',edition?.researchSteps?.(),process.env.COINK_AGENT_STEPS).steps,team:!!edition?.researchRuntime,classifier:!!edition?.classifyResearch,quant:edition?.canCompute?.(req)===true}};
     let mainEffort=false;
     try{mainEffort=enabled&&supportsStudyEffort(edition?hostedRuntimeSettings(store.data.settings):store.data.settings);}catch{/* Hosted model paused. */}
-    try{res.json({version:3,agentV4:agentEnabled(req),enabled,stream:true,mainEffort,...personal,models:enabled?studyModels():[]});}
-    catch{res.json({version:3,agentV4:agentEnabled(req),enabled,stream:true,mainEffort,models:[],configurationError:true});}
+    try{return {version:3,agentV4:agentEnabled(req),enabled,stream:true,mainEffort,...personal,models:enabled?studyModels():[]};}
+    catch{return {version:3,agentV4:agentEnabled(req),enabled,stream:true,mainEffort,models:[],configurationError:true};}
+  };
+  app.get('/api/study/models',(req,res)=>{
+    res.set('Cache-Control','no-store').json(app.locals.studyModels(req));
   });
   const savedAnalysis = (requestId: string) => {
     for (const session of store.data.sessions) {
