@@ -1056,7 +1056,7 @@ export class Hub {
     // Within a candle the stream and the snapshot cannot be put in order (the last tick may be older or newer than the moment the snapshot was taken), and the next tick settles it:
     // the live candle goes on top only where nothing in the snapshot can be later than it, a candle the snapshot does not have yet.
     this.#show(key, candles, seriesInstrument, timeframe, again);
-    this.#schedulePrefetch();
+    if (candles.length) this.#schedulePrefetch();
     // Open interest follows on its own: the page frames the candles the moment they are shown, not once the open interest's history (pages
     // of it from several venues) has come too.
     void this.loadOi().catch(() => undefined);
@@ -1064,6 +1064,7 @@ export class Hub {
 
   /** Read the other timeframes ahead, a moment after a series is shown (a timer of its own that never holds a test's process open). */
   #schedulePrefetch(): void {
+    if (this.exactMarket && typeof matchMedia === 'function' && matchMedia('(max-width: 800px), (pointer: coarse)').matches) return;
     if (this.#prefetchTimer !== null) clearTimeout(this.#prefetchTimer);
     const timer = setTimeout(() => { this.#prefetchTimer = null; void this.#prefetch(); }, this.#prefetched ? PREFETCH_AFTER_MS : PREFETCH_FIRST_MS);
     (timer as { unref?: () => void }).unref?.();

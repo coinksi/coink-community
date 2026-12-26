@@ -1,3 +1,4 @@
+import { chartHistoryGet } from '../coink-history-status.ts';
 import { BROWSER_RETENTION_MS, Engine } from '../../shared/engine.ts';
 import {recordedHours} from './coink-archive.ts';
 import { browserVenues, restoreSelection } from '../../shared/venues.ts';
@@ -90,7 +91,7 @@ async function init(selected: string[] | null, known: string[] | null, persist: 
   const keeps = persist && typeof indexedDB !== 'undefined';
   publicFlow = history && historyHours > 0 ? new PublicFlowArchive(history) : undefined;
   const venues = [...browserVenues(coin), ...additionalMarkets(coin)];
-  const next = new Engine({ coin, tier, venues, deferred: keeps });
+  const next = new Engine({ coin, tier, venues, deferred: keeps, get: chartHistoryGet });
   next.onAcceptedTrade=trade=>{
     compare?.trade(trade);
     if(trade.instrumentId!==chartInstrument)return;
