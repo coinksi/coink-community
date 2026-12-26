@@ -732,10 +732,11 @@ export function attachDeepRuntimeRoutes(app: Application, store: Store, get: typ
     if(!run)return setError(res,404,'执行记录不存在或已超出保留数量。');
     const report=reportDetails(run.reportId);res.json({run,report,notices:runNotices(run,report)});
   });
-  app.get('/api/notifications',(req,res)=>{
+  app.locals.notificationList = (req:Request)=>{
     const notifications=[...(app.locals.siteInbox?.list(req)??[]),...store.data.notifications].sort((a,b)=>b.createdAt-a.createdAt).slice(0,2000);
-    res.json({notifications,unreadCount:notifications.filter(n=>!n.read).length});
-  });
+    return {notifications,unreadCount:notifications.filter(n=>!n.read).length};
+  };
+  app.get('/api/notifications',(req,res)=>{res.json(app.locals.notificationList(req));});
   app.get('/api/notifications/:id',(req,res)=>{
     const notification=store.data.notifications.find(row=>row.id===req.params.id);
     if(!notification)return setError(res,404,'消息不存在或已删除。');
