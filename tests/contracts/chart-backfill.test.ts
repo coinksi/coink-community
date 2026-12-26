@@ -9,7 +9,7 @@ const end = Date.UTC(2026, 11, 25, 12);
 const query = '?symbol=BTCUSDT&interval=1m&endTime='+end+'&limit=502';
 const url = native+query;
 
-test('recent futures pages use the configured mirror and keep trading volume', async context => {
+test('recent futures pages prefer the exchange and keep trading volume', async context => {
   context.mock.timers.enable({apis:['Date'], now:end+60000});
   const calls:string[] = [];
   const data = Array.from({length:502}, (_,i) => {
@@ -23,30 +23,30 @@ test('recent futures pages use the configured mirror and keep trading volume', a
   const bars = await fetchCandles('binance:BTCUSDT',60000,end-500*60000,end,get,undefined,12,{pageSize:1500,buy:true});
   assert.ok(bars.length>=500);
   assert.deepEqual(bars[0]?.slice(1),[50000,50100,49900,50050,12,1,8,20,600000,400000]);
-  assert.deepEqual(calls,[mirror+query]);
+  assert.deepEqual(calls,[url]);
 });
 
-test('mirror refusals stop the read, transient failures fall back to the same market',async context=>{
+test('exchange refusals stop the read, transient failures fall back to the same market',async context=>{
   context.mock.timers.enable({apis:['Date'], now:end+60000});
   for (const status of [401,403,451,418,429,503]) {
     const calls:string[]=[];
-    const failure=Object.assign(Error('mirror'),{status});
+    const failure=Object.assign(Error('exchange'),{status});
     const get=chartPages(async address=>{
       calls.push(address);
-      if (address.startsWith(mirror)) throw failure;
-      return [];
+      if (address===url) throw failure;
+      return [[end,1,2,1,1,4,end+59999,4,1,1,1,0]];
     },mirror);
     if ([401,403,451].includes(status)) {
       await assert.rejects(get(url),e=>e===failure);
-      assert.deepEqual(calls,[mirror+query]);
+      assert.deepEqual(calls,[url]);
     } else {
-      assert.deepEqual(await get(url),[]);
-      assert.deepEqual(calls,[mirror+query,url]);
+      assert.equal((await get(url) as unknown[]).length,1);
+      assert.deepEqual(calls,[url,mirror+query]);
     }
   }
 });
 
-test('only recent pages with a usable time range enter the mirror cache',async context=>{
+test('only recent pages with a usable time range enter the page cache',async context=>{
   const week = 7*86400000;
   context.mock.timers.enable({apis:['Date'], now:end+week});
   const calls:string[]=[];
@@ -56,7 +56,7 @@ test('only recent pages with a usable time range enter the mirror cache',async c
   },mirror);
   await assert.rejects(read(url,{signal:AbortSignal.abort()}),{name:'AbortError'});
   await read(url);
-  assert.deepEqual(calls,[mirror+query]);
+  assert.deepEqual(calls,[url]);
   context.mock.timers.tick(1);
   await read(url);
   assert.equal(calls.at(-1),url);

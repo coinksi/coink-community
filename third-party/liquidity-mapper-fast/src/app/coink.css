@@ -80,6 +80,7 @@ html[data-palette=obsidian] .panel { background:#151517; border:1px solid #36363
 #coink-terminal .ck-trigger:after{content:'';margin:-3px 1px 0 auto;width:5px;height:5px;flex:none;border:solid var(--muted);border-width:0 1.5px 1.5px 0;transform:rotate(45deg)}
 #coink-terminal .toolbar.ck-menus:not(.collapsed)>.ck-trigger:is(:hover,:focus-visible,[aria-expanded=true]){background:var(--face);border-color:color-mix(in srgb,var(--text) 32%,var(--line))}
 #coink-terminal .ck-trigger[aria-expanded=true]:after{transform:rotate(225deg);margin-top:3px;border-color:var(--text)}
+#coink-terminal .ck-trigger[aria-haspopup=dialog]:after{display:none}
 #coink-terminal .toolbar.ck-menus>.deck:not(.ck-open),#coink-terminal .toolbar.ck-menus>.deck>legend{display:none!important}
 #coink-terminal .toolbar.ck-menus.cockpit:not(.collapsed)>.deck.ck-open{position:fixed;box-sizing:border-box;z-index:51;margin:0;padding:10px;min-width:168px;width:max-content;max-width:calc(100vw - 12px);max-height:calc(100dvh - 58px);overflow:auto;overscroll-behavior:contain;justify-content:flex-start;gap:7px;background:var(--panel);border:1px solid var(--line);border-radius:9px;box-shadow:0 8px 26px #0005,0 1px 4px #0002}
 #coink-terminal .ck-menus .ck-open .deck-row{gap:6px}
