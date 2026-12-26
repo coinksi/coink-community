@@ -407,7 +407,7 @@ export function readSettings(saved: Partial<Record<keyof AppState, unknown>>): S
   if (oldShow && typeof oldShow === 'object' && typeof oldShow.stats !== 'boolean') show.stats = oldShow.footprint === true;
   const copies = readDepthCopies(saved.depthCopies);
   return {
-    timeframe: typeof saved.timeframe === 'string' && TIMEFRAME_IDS.includes(saved.timeframe) ? saved.timeframe : '1h',
+    timeframe: typeof saved.timeframe === 'string' && TIMEFRAME_IDS.includes(saved.timeframe) ? saved.timeframe : import.meta.env?.VITE_CHART_KLINES_URL ? '1m' : '1h',
     // A layer saved before it was withdrawn would otherwise open on an empty chart.
     layer: AVAILABLE_LAYERS.includes(saved.layer as Layer) ? saved.layer as Layer : 'liquidity',
     show: strip?.on ? { ...show, traded: true } : show,

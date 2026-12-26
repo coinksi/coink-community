@@ -84,6 +84,23 @@ export function topPrints<T extends { t: number; price: number; usd: number }>(i
     if (p.price >= p0 && p.price <= p1 && !hidden(p)) inside.push(p);
   }
   if (inside.length <= limit) return inside;
+  if (limit>=40) {
+    // Reserve half the slots for the largest visible order per time/price cell.
+    // Fill the rest by notional; zooming changes the cells, never the prints.
+    const width=Math.max(1,Math.floor(limit/8)), cells=new Map<number,T>();
+    for(const p of inside){
+      const x=Math.min(width-1,Math.floor((p.t-t0)*width/Math.max(1,t1-t0)));
+      const y=Math.min(3,Math.floor((p.price-p0)*4/Math.max(Number.EPSILON,p1-p0)));
+      const key=x*4+y;
+      if(p.usd>=(cells.get(key)?.usd??0))cells.set(key,p);
+    }
+    const selected=new Set(cells.values());
+    for(const p of [...inside].sort((a,b)=>b.usd-a.usd || b.t-a.t)){
+      if(selected.size>=limit)break;
+      selected.add(p);
+    }
+    return inside.filter(p=>selected.has(p));
+  }
   // The size of the limit-th largest print, found with a native typed-array sort rather than a comparator sort of objects.
   const sizes = Float64Array.from(inside, p => p.usd).sort();
   const cut = sizes[sizes.length - limit]!;

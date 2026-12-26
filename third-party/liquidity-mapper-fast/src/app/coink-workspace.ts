@@ -50,6 +50,16 @@ export function prepareTerminal(store: Store, params:URLSearchParams, choice:Coi
 export function connectTerminal(store:Store, heat:HeatPane, ladder:LadderPane, hub:Hub, revealChart:()=>void) {
   if (!embedded()) return;
   hub.exactMarket=true;
+  const viewport=hub.source instanceof BrowserSource ? hub.source.viewport : null;
+  if(viewport){
+    heat.heatVisible=false;
+    viewport.footprint=store.state.show.footprint;
+    hub.visibleBars=()=>{
+      const width=TIMEFRAMES[store.state.timeframe]??60000;
+      const bars=(Math.min(Date.now(),heat.view.t1)-heat.view.t0)/width;
+      return bars>0 && bars<=500 ? bars : 103;
+    };
+  }
   const setObi=mountImbalance(ladder,store);
   const roundTrip=exchangeRtt();
   const toolbar=document.querySelector<HTMLElement>('#app > .toolbar');
@@ -130,10 +140,15 @@ export function connectTerminal(store:Store, heat:HeatPane, ladder:LadderPane, h
     if(reference){
       const fallback=s.candles.length && s.seriesInstrument && s.seriesInstrument!==s.marketId;
       const short=!s.replay&&s.marketId&&(!same||s.candles.length<2||(fresh&&!ready));
-      reference.hidden=!fallback&&!short;
+      const gap=viewport?.incomplete&&!s.replay;
+      reference.hidden=!fallback&&!short&&!gap;
       reference.textContent=fallback?(language()==='zh'?'参考 K 线：':'Reference candles: ')+s.seriesInstrument:
         short?historyHint(s.marketId,language()==='zh')||(language()==='zh'?'本所历史 K 线待补':'Awaiting market history'):'';
       reference.title=language()==='zh'?'当前市场的历史数据不齐，参考 K 线不用于本所统计。':'History incomplete. Reference candles are excluded from this market’s statistics.';
+      if(gap&&!fallback&&!short){
+        reference.textContent=language()==='zh'?'部分历史图层覆盖不全':'Partial layer history';
+        reference.title=language()==='zh'?'缺少记录的时段留空，不能据此判断没有成交。':'Unrecorded intervals are unknown.';
+      }
     }
     const delay=document.getElementById('coink-delay');
     if(delay){
@@ -286,6 +301,7 @@ export function connectTerminal(store:Store, heat:HeatPane, ladder:LadderPane, h
       if (obi && !store.state.show.book) store.set({show:{...store.state.show,book:true}});
     } else if (action==='heat') {
       heat.heatVisible=!!enabled;
+      if(viewport){viewport.heat=heat.heatVisible;hub.refreshDepth();}
       heat.invalidate();
     } else if(action==='backup'||action==='screenshot') {
       toolbar?.dispatchEvent(new Event('coink:'+action));
@@ -300,6 +316,10 @@ export function connectTerminal(store:Store, heat:HeatPane, ladder:LadderPane, h
   };
   const unsubscribe=store.subscribe((s,c)=>{
     if(c.has('marketId')||c.has('timeframe')||c.has('replay')){drawings.marks=[];drawings.hits=[];savedDepth=undefined;}
+    if(viewport){
+      viewport.footprint=store.state.show.footprint;
+      if(c.has('marketId')||c.has('timeframe')||c.has('replay'))viewport.cancel();
+    }
     if(c.has('liqLevels')||c.has('show')||c.has('depthSource'))layers();
     if(c.has('levels'))reader.sample();
     if(c.has('markets')||c.has('scope')||c.has('disabledVenues')||c.has('replay'))updateComparison();

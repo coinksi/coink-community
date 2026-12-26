@@ -90,7 +90,7 @@ export class ChartPriceHistory {
   #timer: ReturnType<typeof setTimeout> | null = null;
   #controller: AbortController | null = null;
   #wanted: { target: PriceTarget; window: PriceWindow; changed: () => void } | null = null;
-  constructor(private read: PriceReader, private now: () => number = Date.now, private delayMs = 120) {}
+  constructor(private read: PriceReader, private now: () => number = Date.now, private delayMs = 150) {}
 
   ensure(target: PriceTarget, window: PriceWindow, changed: () => void): void {
     if (priceKey(target, 0) !== this.#id) {

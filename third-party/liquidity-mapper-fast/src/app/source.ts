@@ -175,7 +175,7 @@ export interface DataSource {
    */
   ltLane?(ids: string[], from: number, to: number, stepMs: number, half: number, onFrame: (frame: LtFrame) => void, signal?: AbortSignal): Promise<void>;
   /** Taker buys and sells per second for each instrument over [from, to), from its first recorded minute in that range. */
-  flow(ids: string[], from: number, to: number): Promise<FlowFrame>;
+  flow(ids: string[], from: number, to: number, display?:boolean): Promise<FlowFrame>;
   /** The same flow a minute at a time, for windows older than the seconds the page holds; a source that keeps no older flow (the browser keeps a day) has none. */
   flowMinutes?(ids: string[], from: number, to: number): Promise<FlowMinutesFrame>;
   /**
@@ -208,7 +208,7 @@ export interface DataSource {
    */
   recover?(request: RecoveryRequest): Promise<RecoveryReport>;
   /** Absorption candidates of each of `ids` starting in [from, to) with a largest credit of at least its `mins` entry (at most `limit` each, the largest first), floors, and the minutes since `since`. */
-  absorption(ids: string[], mins: number[], from: number, to: number, limit: number, since: number): Promise<AbsorptionAnswer>;
+  absorption(ids: string[], mins: number[], from: number, to: number, limit: number, since: number, display?:boolean): Promise<AbsorptionAnswer>;
   /**
    * The absorption column (shared/absorption.ts `AbsorptionProfile`): the marked USD of every group of `ids` that began in [from, to), each at
    * its `thresholds` entry, by price on rows of `rowStep`, none left out, and where the rows may be short. No minutes are read.
