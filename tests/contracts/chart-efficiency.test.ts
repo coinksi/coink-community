@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
+import {setImmediate as nextTurn} from 'node:timers/promises';
 import {HistoryBatch} from '../../third-party/liquidity-mapper-fast/src/app/history-batch.ts';
 import {ViewportHistory} from '../../third-party/liquidity-mapper-fast/src/app/viewport-history.ts';
 import {createStatePolling} from '../../src/state-polling.ts';
@@ -40,7 +41,8 @@ test('only completed bars can use exchange volume to cover a display gap',()=>{
   assert.equal(bars[0]!.buy+bars[0]!.sell,50);
 });
 
-test('batch display reads share transport, renew once, and cancel before dispatch',async context=>{
+test('batch display reads share transport and renew once',async context=>{
+  context.mock.timers.enable({apis:['Date','setTimeout'],now:1800000000000});
   let requests=0;
   const display=new AbortController();
   const batch=new HistoryBatch('BTC','https://example.test/layers',async expired=>({
@@ -57,14 +59,64 @@ test('batch display reads share transport, renew once, and cancel before dispatc
   });
   const kinds=['prints','flow','absorption','liquidations'];
   const read=(kind:string)=>batch.read({kind,from:minute,to:2*minute});
-  assert.deepEqual(await Promise.all(kinds.map(read)),kinds.map(k=>[k]));
-  assert.equal(requests,2);
-  display.abort();
-  await assert.rejects(read('depth'),{name:'AbortError'});
+  const result=Promise.all(kinds.map(read));
+  context.mock.timers.tick(12);
+  assert.deepEqual(await result,kinds.map(k=>[k]));
   assert.equal(requests,2);
 });
 
-test('only missing markets are requested, every second and live price survives stitching',async()=>{
+const grant={uid:'alice',ticket:'sample',origin:'https://example.test',ticketExpires:1800000060000};
+const slice={kind:'prints',from:minute,to:2*minute};
+
+test('leaving a viewport detaches from a pending grant without waiting for renewal',async context=>{
+  context.mock.timers.enable({apis:['Date'],now:1800000000000});
+  const renewal=Promise.withResolvers<typeof grant>();
+  const view=new ViewportHistory('BTC');
+  Object.assign(view,{ticket:()=>renewal.promise});
+  const result=view.prints([],Date.now()-minute,Date.now());
+  const canceled=assert.rejects(result,{name:'AbortError'});
+  view.cancel();
+  const detached=await Promise.race([canceled.then(()=>true),nextTurn(false)]);
+  renewal.resolve(grant);
+  assert.equal(detached,true);
+});
+
+for (const stage of ['queued','renewing','downloading']) test('cancel history while '+stage,async context=>{
+  context.mock.timers.enable({apis:['Date','setTimeout'],now:1800000000000});
+  const display=new AbortController();
+  const ticket=Promise.withResolvers<typeof grant>();
+  const response=Promise.withResolvers<Response>();
+  const fetch=context.mock.method(globalThis,'fetch',()=>response.promise);
+  const batch=new HistoryBatch('BTC','https://example.test/layers',()=>ticket.promise,display.signal);
+  const reads=Array.from({length:25},()=>batch.read(slice));
+  if(stage!=='queued')context.mock.timers.tick(12);
+  if(stage==='downloading')ticket.resolve(grant);
+  await nextTurn();
+  display.abort();
+  reads.push(batch.read(slice));
+  const canceled=Promise.all(reads.map(read=>assert.rejects(read,{name:'AbortError'})));
+  const detached=await Promise.race([canceled.then(()=>true),nextTurn(false)]);
+  ticket.resolve(grant);
+  response.resolve(new Response(null,{status:204}));
+  context.mock.timers.tick(200);
+  await nextTurn();
+  assert.equal(fetch.mock.callCount(),stage==='downloading'?2:0);
+  assert.equal(detached,true);
+});
+
+test('a malformed page cannot publish a prefix of a display response',async context=>{
+  context.mock.timers.enable({apis:['Date','setTimeout'],now:1800000000000});
+  context.mock.method(globalThis,'fetch',async()=>Response.json([
+    {version:'v1',rows:[1]}, {version:'v2',rows:null},
+  ]));
+  const batch=new HistoryBatch('BTC','https://example.test/layers',async()=>grant,new AbortController().signal);
+  const results=Promise.allSettled([batch.read(slice),batch.read({...slice,kind:'depth'})]);
+  context.mock.timers.tick(12);
+  assert.deepEqual((await results).map(r=>r.status),['rejected','rejected']);
+});
+
+test('only missing markets are requested, every second and live price survives stitching',async context=>{
+  context.mock.timers.enable({apis:['Date'],now:1800000000000});
   const view=new ViewportHistory('BTC');
   const end=Math.floor(Date.now()/minute)*minute;
   const from=end-minute;
