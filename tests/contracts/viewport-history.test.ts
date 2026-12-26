@@ -18,11 +18,11 @@ test('coalesce exact-market chart pages, strip credentials and respect access re
     return rows;
   },mirror);
   await Promise.all([read(address,{headers:{authorization:'private'}}),read(address)]);
-  assert.deepEqual(calls,[mirror+'?'+address.split('?')[1]]);
+  assert.deepEqual(calls,[address]);
   const other=address.replace('BTCUSDT','SOLUSDT');
   await read(other);
   assert.equal(calls[1],other);
-  const refused=chartPages(async url=>{assert.ok(url.startsWith(mirror));throw Object.assign(Error(),{status:451});},mirror);
+  const refused=chartPages(async url=>{assert.equal(url,address);throw Object.assign(Error(),{status:451});},mirror);
   await assert.rejects(refused(address),{status:451});
 });
 
@@ -32,7 +32,6 @@ for (const first of [true,false]) test('cancel only the '+(first?'initial':'join
   const calls:string[]=[];
   const read=chartPages(async (url,init)=>{
     calls.push(url);
-    if (url===address) return [];
     init?.signal?.addEventListener('abort',()=>request.reject(init.signal?.reason),{once:true});
     return request.promise;
   },mirror);
@@ -49,7 +48,7 @@ for (const first of [true,false]) test('cancel only the '+(first?'initial':'join
   request.resolve(rows);
   assert.equal(detached,true);
   assert.deepEqual(await active,rows);
-  assert.deepEqual(calls,[mirror+'?'+address.split('?')[1]]);
+  assert.deepEqual(calls,[address]);
 });
 
 test('last reader cancels transport and a later read starts a fresh page',async context=>{

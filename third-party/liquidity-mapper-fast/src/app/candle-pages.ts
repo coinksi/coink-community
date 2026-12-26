@@ -57,6 +57,21 @@ function joinPage(page: PendingPage, signal?: AbortSignal): Promise<Row[]> {
 
 export function chartPages(get:Fetcher, endpoint:string):Fetcher {
   if (!endpoint) return get;
+  let limitedUntil = 0;
+  async function readPage(params:URLSearchParams, signal:AbortSignal) {
+    if (performance.now() >= limitedUntil) {
+      try { return await get(futures + params, {signal}); }
+      catch (error) {
+        signal.throwIfAborted();
+        const {status,body} = error as {status?:number;body?:string};
+        if (/restricted location/i.test(body ?? '')) throw error;
+        if (status === 429 || status === 418) {
+          limitedUntil = performance.now() + (status === 418 ? 120000 : 60000);
+        } else if (!status || status < 500) throw error;
+      }
+    }
+    return get(endpoint+'?'+params,{signal});
+  }
   const pending=new Map<string,PendingPage>();
   return async (url,init)=>{
     if (!url.startsWith(futures) || init?.method && init.method!=='GET') return get(url,init);
@@ -84,7 +99,7 @@ export function chartPages(get:Fetcher, endpoint:string):Fetcher {
       let page=pending.get(address);
       if(!page || page.controller.signal.aborted){
         const controller=new AbortController();
-        const result=get(address,{signal:controller.signal}).then(data=>{
+        const result=readPage(params,controller.signal).then(data=>{
           controller.signal.throwIfAborted();
           if(!Array.isArray(data)||!data.length||data.some(row=>!Array.isArray(row)||row.length!==12||!Number.isSafeInteger(row[0])||row[0]<first||row[0]>last||row[0]%step))throw Error('Invalid chart response');
           void save(series,step,data as Row[]).catch(()=>{});
@@ -95,12 +110,7 @@ export function chartPages(get:Fetcher, endpoint:string):Fetcher {
         page={controller,result,readers:0};
         pending.set(address,page);
       }
-      try { for(const row of await joinPage(page,signal))rows.set(row[0],row); }
-      catch(error){
-        signal?.throwIfAborted();
-        if([401,403,451].includes((error as {status?:number})?.status??0))throw error;
-        return get(url,init);
-      }
+      for(const row of await joinPage(page,signal))rows.set(row[0],row);
       signal?.throwIfAborted();
     }
     return [...rows.values()].sort((a,b)=>a[0]-b[0]);
