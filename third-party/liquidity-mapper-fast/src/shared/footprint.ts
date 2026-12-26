@@ -683,9 +683,17 @@ export class FootprintRecorder {
    * The trades of these instruments added together over each of the last `windows` minutes (see `SizesAnswer`), by this recorder's own clock,
    * with the orders from each of the `cuts` size lines (USD, from the second bucket's edge; see `parseCuts`).
    */
-  sizes(ids: readonly string[], windows: readonly number[], cuts: readonly number[] = []): SizesAnswer {
+  sizes(ids: readonly string[], windows: readonly number[], cuts: readonly number[] = [], history?: readonly FootprintMinuteRow[]): SizesAnswer {
     // A minute recorded is one with sums: held for the whole retention, rows in memory or not.
-    return sizesOf({ minutes: id => this.#sums.get(id), stats: id => this.#stats.get(id) }, ids, windows, this.now(), cuts);
+    const prior = new Map<string, Map<number, TradeStats | null>>();
+    for (const row of history ?? []) {
+      if (this.#sums.get(row.inst)?.has(row.t)) continue;
+      let minutes = prior.get(row.inst);
+      if (!minutes) prior.set(row.inst, minutes = new Map());
+      minutes.set(row.t, current(row.stats));
+    }
+    // Only this display query sees the additional history. Never add it to the live recorder.
+    return sizesOf({ minutes: id => this.#sums.get(id), stats: id => this.#stats.get(id) }, ids, windows, this.now(), cuts, prior);
   }
 
   /** The smallest size a line can be drawn at: the second bucket's edge for this coin (what the lists hold). */
@@ -1210,18 +1218,19 @@ async function spread<T>(run: Generator<void, T>): Promise<T> {
  * by this recorder's own clock, for all the instruments added together. The windows all end at the same minute, so one pass back over the
  * longest serves every one of them, and each minute is looked up by its key rather than found among a week of them.
  */
-export function sizesOf(recorder: { minutes(id: string): ReadonlyMap<number, unknown> | undefined; stats(id: string): ReadonlyMap<number, TradeStats> | undefined }, ids: readonly string[], windows: readonly number[], now: number, cuts: readonly number[] = []): SizesAnswer {
+export function sizesOf(recorder: { minutes(id: string): ReadonlyMap<number, unknown> | undefined; stats(id: string): ReadonlyMap<number, TradeStats> | undefined }, ids: readonly string[], windows: readonly number[], now: number, cuts: readonly number[] = [],
+  prior?: ReadonlyMap<string, ReadonlyMap<number, TradeStats | null>>): SizesAnswer {
   const open = Math.floor(now / MINUTE) * MINUTE, longest = windows.reduce((a, b) => Math.max(a, b), 0);
   const out = windows.map(minutes => ({ minutes, seen: 0, stats: 0, buyN: 0, sellN: 0, buy: new Array<number>(SIZE_EDGES.length).fill(0), sell: new Array<number>(SIZE_EDGES.length).fill(0), over: new Array<number>(2 * cuts.length).fill(0), known: true }));
-  const books = ids.map(id => [recorder.minutes(id), recorder.stats(id)] as const);
+  const books = ids.map(id => [recorder.minutes(id), recorder.stats(id), prior?.get(id)] as const);
   const minute = emptyStats(), over = new Array<number>(2 * cuts.length).fill(0);
   for (let back = 0; back < longest; back++) {
     const t = open - back * MINUTE;
     let seen = false, withStats = false, known = true;
     minute.buyN = 0; minute.sellN = 0; minute.buy.fill(0); minute.sell.fill(0); over.fill(0);
-    for (const [rows, stats] of books) {
-      if (rows?.has(t)) seen = true;
-      const s = stats?.get(t);
+    for (const [rows, stats, older] of books) {
+      if (rows?.has(t) || older?.has(t)) seen = true;
+      const s = stats?.get(t) ?? older?.get(t);
       if (!s) continue;
       withStats = true; minute.buyN += s.buyN; minute.sellN += s.sellN;
       for (let i = 0; i < SIZE_EDGES.length; i++) { minute.buy[i]! += s.buy[i]!; minute.sell[i]! += s.sell[i]!; }

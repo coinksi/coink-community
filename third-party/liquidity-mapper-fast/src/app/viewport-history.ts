@@ -12,12 +12,14 @@ import type { FootprintResponse } from './source.ts';
 const minute=60000, hour=60*minute, day=24*hour;
 const access=import.meta.env?.VITE_CHART_ACCESS_URL;
 type Layers={prints:Print[]; absorption:Pick<AbsorptionAnswer,'groups'|'minutes'>; footprint:FootprintMinuteRow[]; depth:number[][];
-  liquidations:Liquidation[];flow:{id:string;seconds:[number,number,number,number][]}[]};
+  sizes:FootprintMinuteRow[];liquidations:Liquidation[];flow:{id:string;seconds:[number,number,number,number][]}[]};
 type Kind=keyof Layers;
 type Entry<K extends Kind>=[number,{data:Layers[K];partial?:string[]}];
 const blockSize=15*minute;
 const minuteOf=(t:number)=>Math.floor(t/minute)*minute;
 const pageLimit=96;
+// A rolling day of order summaries can straddle 97 quarter-hour pages.
+const sizePageLimit=day/blockSize+1;
 
 export class ViewportHistory {
   static forCoin(coin:string){
@@ -27,6 +29,7 @@ export class ViewportHistory {
   private renewing?: Promise<Ticket>;
   private retryAt=0;
   private pages=new Map<string,{expires:number;value:Promise<Entry<Kind>[]>}>();
+  private sizePages=new Map<string,{expires:number;value:Promise<Entry<Kind>[]>}>();
   private controller=new AbortController();
   private batch?:HistoryBatch<Entry<Kind>>;
   private opened=Date.now();
@@ -40,10 +43,11 @@ export class ViewportHistory {
     delete this.batch;
     this.controller=new AbortController();
     this.pages.clear();
+    this.sizePages.clear();
     this.gaps.clear();
   }
   private async ticket(expired?:Ticket){
-    if(expired && this.grant===expired){delete this.grant;this.pages.clear();}
+    if(expired && this.grant===expired){delete this.grant;this.pages.clear();this.sizePages.clear();}
     if(this.retryAt>Date.now())throw Error('Display temporarily unavailable');
     if(this.grant && this.grant.ticketExpires>Date.now()+5000)return this.grant;
     if(this.renewing)return this.renewing;
@@ -61,32 +65,36 @@ export class ViewportHistory {
         const ticket:Ticket=await response.json();
         if(!ticket.uid || (owner && ticket.uid!==owner) || !ticket.ticket || ticket.origin!==new URL(mirror).origin || !(ticket.ticketExpires>Date.now()))throw Error('Invalid display grant');
         this.pages.clear();
+        this.sizePages.clear();
         return this.grant=ticket;
       }).catch(error=>{this.retryAt=Date.now()+60000;throw error;}).finally(()=>{delete this.renewing;});
   }
   private async range<K extends Kind>(kind:K,from:number,to:number,filters:Pick<Slice,'min'|'price'|'ids'>={}):Promise<Entry<K>[]> {
     const signal=this.controller.signal;
-    const heavy=kind==='footprint'||kind==='depth'||kind==='flow';
+    const heavy=kind==='footprint'||kind==='depth'||kind==='flow'||kind==='sizes';
     const end=Math.min(Math.ceil(to/minute)*minute,minuteOf(this.opened));
-    const start=Math.max(minuteOf(from),minuteOf(Date.now()-(heavy?day:7*day)),end-(heavy?4:8)*hour);
+    const limit=kind==='sizes'?day:(heavy?4:8)*hour;
+    const start=Math.max(minuteOf(from),minuteOf(Date.now()-(heavy?day:7*day)),end-limit);
     if(start>=end)return [];
     this.gaps.add(kind);
     const grant=await this.ticket();
     signal.throwIfAborted();
     const batch=this.batch??=new HistoryBatch<Entry<Kind>>(this.coin,new URL('layers',mirror).href,old=>this.ticket(old),signal);
     const requests:Promise<Entry<Kind>[]>[]=[];
+    const pages=kind==='sizes'?this.sizePages:this.pages;
+    const capacity=kind==='sizes'?sizePageLimit:pageLimit;
     for(let at=Math.floor((end-1)/blockSize)*blockSize;at+blockSize>start;at-=blockSize){
       const stop=Math.min(at+blockSize,minuteOf(this.opened));
       const slice={kind,from:at,to:stop,...filters};
       const key=JSON.stringify([grant.uid,slice]);
-      let page=this.pages.get(key);
+      let page=pages.get(key);
       if(!page || page.expires<=Date.now()){
-        if(this.pages.size>=pageLimit)this.pages.delete(this.pages.keys().next().value!);
+        if(!page && pages.size>=capacity)pages.delete(pages.keys().next().value!);
         const value=batch.read(slice);
         page={value,expires:Math.min(grant.ticketExpires,Date.now()+(stop>Date.now()-minute?30000:hour))};
-        this.pages.set(key,page);
+        pages.set(key,page);
         value.catch(error=>{
-          if(this.pages.get(key)?.value===value)this.pages.delete(key);
+          if(pages.get(key)?.value===value)pages.delete(key);
           if(!signal.aborted)this.retryAt=Math.max(this.retryAt,Date.now()+(error.status===429?60000:10000));
         });
       }
@@ -110,6 +118,14 @@ export class ViewportHistory {
     const seen=new Set(local.map(liquidationKey));
     const remote=rows.flatMap(([,row])=>row.data).filter(p=>p.t>=from&&p.t<to&&p.usd>=min&&!seen.has(liquidationKey(p)));
     return [...local,...remote].sort((a,b)=>a.t-b.t);
+  }
+  async sizeHistory(ids:string[],windows:number[]){
+    const end=minuteOf(Date.now())+minute;
+    const from=end-Math.max(0,...windows)*minute;
+    if(!ids.length || from>=minuteOf(this.opened))return [];
+    const wanted=new Set(ids);
+    const rows=await this.range('sizes',from,end);
+    return rows.flatMap(([,row])=>row.data.filter(item=>wanted.has(item.inst)));
   }
   async flow(local:FlowFrame,ids:string[]){
     const needed=[...new Set(ids)].sort();
@@ -174,13 +190,18 @@ export class ViewportHistory {
     return answer;
   }
   async footprints(local:FootprintResponse,inst:string,tf:number,from:number,to:number,step:number,cuts:readonly number[],budget?:number,venues=false,sums=false){
-    if(!this.footprint || tf<minute)return local;
-    const rows=await this.range('footprint',from,to);
-    const recorder=new FootprintRecorder({load:()=>rows.flatMap(([,r])=>r.data),save(){},close(){}});
+    if((!sums && !this.footprint) || tf<minute)return local;
+    const rows=await this.range(sums?'sizes':'footprint',from,to);
+    if(!rows.length)return local;
+    // Use the recorder's cold-minute path for summaries with no price bins.
+    const recorder=new FootprintRecorder({
+      load:()=>rows.flatMap(([,r])=>r.data),save(){},close(){},
+      ...(sums?{range:()=>[]}:{}),
+    },Date.now,day,1,sums?0:day);
     const older=recorder.queryMany(inst.split(','),from,to,tf,step,cuts,budget,venues,sums);
     const held=new Set(local.bars.map(b=>b.t));
     if(!local.bars.length)return older;
-    if(older.step!==local.step)return local;
+    if(!sums && older.step!==local.step)return local;
     const missing=older.bars.filter(b=>!held.has(b.t));
     if(older.venues){
       const names=[...new Set([...(local.venues??[]),...older.venues])];

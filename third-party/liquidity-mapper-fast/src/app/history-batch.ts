@@ -43,9 +43,11 @@ async function save(entries:Stored[]){
   scan.onsuccess=()=>{
     // Keys start with the minute timestamp. Evict oldest first without reading payloads.
     const keys=scan.result;
-    for(let i=0;i<keys.length;i++){
+    let summaries=0,others=0;
+    for(let i=keys.length-1;i>=0;i--){
       const key=String(keys[i]);
-      if(i<keys.length-96 || Number(key.split(':',1)[0])<=Date.now())store.delete(keys[i]!);
+      const excess=key.includes('"kind":"sizes"') ? ++summaries>97 : ++others>96;
+      if(excess || Number(key.split(':',1)[0])<=Date.now())store.delete(keys[i]!);
     }
   };
 }
@@ -70,7 +72,7 @@ export class HistoryBatch<T>{
     if(expired && expired.uid!==grant.uid)throw Error('Account changed');
     if(expired && expired.ticket===grant.ticket)throw Error('Display authorization unavailable');
     const keys=group.map(({slice})=>{
-      const days=['depth','footprint','flow'].includes(slice.kind)?1:7;
+      const days=['depth','footprint','flow','sizes'].includes(slice.kind)?1:7;
       return (slice.from+days*86400000)+':'+JSON.stringify([grant.uid,this.coin,slice]);
     });
     const local=await Promise.race([lookup(keys).catch(()=>[]),new Promise<[]>(resolve=>setTimeout(()=>resolve([]),150))]);
