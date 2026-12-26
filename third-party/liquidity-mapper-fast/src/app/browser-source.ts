@@ -320,10 +320,10 @@ export class BrowserSource implements DataSource, VenueControl {
   #longShort!: LongShortCache;
   longShort(inst: string, metric: LsMetric, tf: string, from: number, to: number, _signal?: AbortSignal, budgetMs?: number, periodMs?: number): Promise<LsSeries> { return this.#longShort.series(inst, metric, TIMEFRAMES[tf] ?? 3_600_000, from, to, budgetMs, periodMs); }
   async oi(inst: string, tf: string, from: number, to: number, usd = false): Promise<OiBar[]> { return this.#call({ method: 'oi', inst, tfMs: TIMEFRAMES[tf] ?? 3_600_000, from, to, ...(usd ? { usd } : {}) }); }
-  async prints(from: number, to: number, minUsd?: number): Promise<Print[]> {
+  async prints(from: number, to: number, minUsd?: number, price?: [number, number]): Promise<Print[]> {
     const rows=await this.#call({ method: 'prints', from, to, ...(minUsd !== undefined ? { minUsd } : {}) });
     if(!this.viewport)return rows;
-    return this.viewport.prints(rows,from,to,minUsd).catch(error=>{if(rows.length)return rows;throw error;});
+    return this.viewport.prints(rows,from,to,minUsd,price).catch(error=>{if(rows.length)return rows;throw error;});
   }
   async printSums(ids: string[], from: number, to: number, minUsd: number, stepMs: number): Promise<PrintSumsAnswer> {
     const answer: PrintSumsAnswer | null = await this.#call({ method: 'printSums', ids, from, to, minUsd, stepMs });

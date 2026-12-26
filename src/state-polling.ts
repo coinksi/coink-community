@@ -13,7 +13,7 @@ export function createStatePolling<T>(options: {
   const now = options.now ?? Date.now, setTimer = options.setTimer ?? setTimeout, clearTimer = options.clearTimer ?? clearTimeout;
   let started = false, active = options.active !== false, epoch = 0, failures = 0, retryAt = 0, pending = false;
   let identity = options.identity(), lastWake = -Infinity, suspended = true;
-  let interacted = false;
+  let interacted = false, listening = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let flight: { controller: AbortController; promise: Promise<void> } | undefined;
   const releaseFlight = (controller: AbortController) => { if (flight?.controller === controller) flight = undefined; };
@@ -32,7 +32,8 @@ export function createStatePolling<T>(options: {
     timer = setTimer(() => {
       timer = undefined;
       if (!eligible()) return;
-      if (interacted) void read();
+      if (listening && now()-lastWake<idleCheckMs) schedule(idleCheckMs-(now()-lastWake));
+      else if (interacted) void read();
       else if (options.intervalMs !== STATE_POLL_MS.bootstrap) schedule(idleCheckMs - (now() - lastWake));
     }, options.intervalMs);
   }
@@ -80,10 +81,15 @@ export function createStatePolling<T>(options: {
       epoch++; pending = false; flight?.controller.abort(); options.loading?.(false);
       lastWake = now(); interacted = false; scheduleAfterSuccess();
     },
+    listening(connected:boolean){
+      if(listening===connected)return;
+      listening=connected;
+      if(!connected && eligible())void read();
+    },
     activity() {
       if (!eligible()) return;
       interacted = true;
-      if (!flight && now() - lastWake >= options.intervalMs && now() >= retryAt) void read();
+      if (!flight && (!listening || failures) && now() - lastWake >= options.intervalMs && now() >= retryAt) void read();
     },
     setActive(value: boolean) { if (active === value) return; active = value; if (eligible()) void read(); else pause(); },
     environmentChanged() {
@@ -100,11 +106,18 @@ export function bindStatePolling(poll: ReturnType<typeof createStatePolling>) {
   for (const name of inputs) document.addEventListener(name, activity, {capture:true, passive:true});
   document.addEventListener('visibilitychange', changed);
   window.addEventListener('online', changed); window.addEventListener('offline', changed); window.addEventListener('focus', changed);
+  const stream = () => poll.listening(document.documentElement.dataset.workspaceStream==='open');
+  const dirty = () => {void poll.refresh();};
+  window.addEventListener('coink:workspace-stream',stream);
+  window.addEventListener('coink:workspace-changed',dirty);
+  stream();
   void poll.start();
   return () => {
     for (const name of inputs) document.removeEventListener(name, activity, true);
     document.removeEventListener('visibilitychange', changed);
     window.removeEventListener('online', changed); window.removeEventListener('offline', changed); window.removeEventListener('focus', changed);
+    window.removeEventListener('coink:workspace-stream',stream);
+    window.removeEventListener('coink:workspace-changed',dirty);
     poll.stop();
   };
 }

@@ -1,3 +1,4 @@
+import { HistoryBatch, type DisplayGrant as Ticket, type Slice } from './history-batch.ts';
 import { mirror } from './candle-pages.ts';
 import type { Print } from './prints.ts';
 import { liquidationKey, type Liquidation } from '../shared/liquidations.ts';
@@ -14,13 +15,10 @@ type Layers={prints:Print[]; absorption:Pick<AbsorptionAnswer,'groups'|'minutes'
   liquidations:Liquidation[];flow:{id:string;seconds:[number,number,number,number][]}[]};
 type Kind=keyof Layers;
 type Entry<K extends Kind>=[number,{data:Layers[K];partial?:string[]}];
-type Ticket={origin:string;ticket:string;ticketExpires:number};
-const hourOf=(t:number)=>Math.floor(t/hour)*hour;
+const blockSize=15*minute;
 const minuteOf=(t:number)=>Math.floor(t/minute)*minute;
-const pageLimit=24;
+const pageLimit=96;
 
-// Only the current document keeps the display grant and its derived pages.
-// Closed public candles have a separate, persistent cache.
 export class ViewportHistory {
   static forCoin(coin:string){
     return mirror && access && ['BTC','ETH'].includes(coin) ? new ViewportHistory(coin) : null;
@@ -30,6 +28,7 @@ export class ViewportHistory {
   private retryAt=0;
   private pages=new Map<string,{expires:number;value:Promise<Entry<Kind>[]>}>();
   private controller=new AbortController();
+  private batch?:HistoryBatch<Entry<Kind>>;
   private opened=Date.now();
   private gaps=new Set<Kind>();
   get incomplete(){return [...this.gaps].some(k=>k==='depth'?this.heat:k==='footprint'?this.footprint:true);}
@@ -38,71 +37,70 @@ export class ViewportHistory {
   constructor(private coin:string){}
   cancel(){
     this.controller.abort();
+    delete this.batch;
     this.controller=new AbortController();
     this.pages.clear();
     this.gaps.clear();
   }
-  private async ticket(){
+  private async ticket(expired?:Ticket){
+    if(expired && this.grant===expired){delete this.grant;this.pages.clear();}
     if(this.retryAt>Date.now())throw Error('Display temporarily unavailable');
     if(this.grant && this.grant.ticketExpires>Date.now()+5000)return this.grant;
-    return this.renewing??=fetch(access!,{cache:'no-store',signal:AbortSignal.timeout(7000),redirect:'error'})
+    if(this.renewing)return this.renewing;
+    let initial:Ticket|undefined;
+    try{
+      if(parent!==window && window.name.startsWith('coink-map:')){
+        const host=parent as Window & {initialChartAccess?:(frame:Window)=>Ticket|undefined};
+        initial=host.initialChartAccess?.(window);
+      }
+    }catch{/* Standalone charts acquire their own grant. */}
+    const owner=window.name.startsWith('coink-map:')?window.name.slice('coink-map:'.length):'';
+    return this.renewing=(initial?Promise.resolve(Response.json(initial)):fetch(access!,{cache:'no-store',signal:AbortSignal.timeout(7000),redirect:'error',headers:owner?{'X-Coink-Workspace':owner}:{}}))
       .then(async response=>{
         if(!response.ok)throw Error('Display authorization unavailable');
         const ticket:Ticket=await response.json();
-        if(!ticket.ticket || ticket.origin!==new URL(mirror).origin || !(ticket.ticketExpires>Date.now()))throw Error('Invalid display grant');
+        if(!ticket.uid || (owner && ticket.uid!==owner) || !ticket.ticket || ticket.origin!==new URL(mirror).origin || !(ticket.ticketExpires>Date.now()))throw Error('Invalid display grant');
         this.pages.clear();
         return this.grant=ticket;
       }).catch(error=>{this.retryAt=Date.now()+60000;throw error;}).finally(()=>{delete this.renewing;});
   }
-  private async fetchPage(kind:Kind,from:number,to:number,signal:AbortSignal,renew=true):Promise<Entry<Kind>[]> {
-    const grant=await this.ticket();
-    const url=new URL('layers',mirror);
-    url.search=new URLSearchParams({kind,coin:this.coin,from:String(from),to:String(to)}).toString();
-    const response=await fetch(url,{headers:{Authorization:'Bearer '+grant.ticket},credentials:'omit',redirect:'error',
-      signal:AbortSignal.any([signal,AbortSignal.timeout(10000)])});
-    if(response.status===401 && renew){
-      if(this.grant===grant){delete this.grant;this.pages.clear();}
-      return this.fetchPage(kind,from,to,signal,false);
-    }
-    if(!response.ok){
-      this.retryAt=Date.now()+(response.status===429?60000:10000);
-      throw Error('History unavailable');
-    }
-    const value=await response.json();
-    if(value.coin!==this.coin || value.kind!==kind || !Array.isArray(value.rows))throw Error('Unexpected chart page');
-    return value.rows;
-  }
-  private async range<K extends Kind>(kind:K,from:number,to:number):Promise<Entry<K>[]> {
+  private async range<K extends Kind>(kind:K,from:number,to:number,filters:Pick<Slice,'min'|'price'|'ids'>={}):Promise<Entry<K>[]> {
     const signal=this.controller.signal;
     const heavy=kind==='footprint'||kind==='depth'||kind==='flow';
     const end=Math.min(Math.ceil(to/minute)*minute,minuteOf(this.opened));
     const start=Math.max(minuteOf(from),minuteOf(Date.now()-(heavy?day:7*day)),end-(heavy?4:8)*hour);
     if(start>=end)return [];
     this.gaps.add(kind);
-    await new Promise(resolve=>setTimeout(resolve,150));
+    const grant=await this.ticket();
     signal.throwIfAborted();
-    await this.ticket();
-    const result:Entry<K>[]=[];
-    for(let at=hourOf(end-1);at+hour>start;at-=hour){
-      signal.throwIfAborted();
-      const stop=Math.min(at+hour,minuteOf(this.opened)),key=kind+':'+at;
+    const batch=this.batch??=new HistoryBatch<Entry<Kind>>(this.coin,new URL('layers',mirror).href,old=>this.ticket(old),signal);
+    const requests:Promise<Entry<Kind>[]>[]=[];
+    for(let at=Math.floor((end-1)/blockSize)*blockSize;at+blockSize>start;at-=blockSize){
+      const stop=Math.min(at+blockSize,minuteOf(this.opened));
+      const slice={kind,from:at,to:stop,...filters};
+      const key=JSON.stringify([grant.uid,slice]);
       let page=this.pages.get(key);
       if(!page || page.expires<=Date.now()){
         if(this.pages.size>=pageLimit)this.pages.delete(this.pages.keys().next().value!);
-        const value=this.fetchPage(kind,at,stop,signal);
-        page={value,expires:Date.now()+(stop>Date.now()-minute?30000:hour)};
+        const value=batch.read(slice);
+        page={value,expires:Math.min(grant.ticketExpires,Date.now()+(stop>Date.now()-minute?30000:hour))};
         this.pages.set(key,page);
-        value.catch(()=>{if(this.pages.get(key)?.value===value)this.pages.delete(key);});
+        value.catch(error=>{
+          if(this.pages.get(key)?.value===value)this.pages.delete(key);
+          if(!signal.aborted)this.retryAt=Math.max(this.retryAt,Date.now()+(error.status===429?60000:10000));
+        });
       }
-      const rows=await page.value;
-      for(const row of rows)if(row[0]>=start&&row[0]<end)result.push(row as Entry<K>);
+      requests.push(page.value);
     }
+    const rows=await Promise.all(requests);
     signal.throwIfAborted();
+    if(this.grant?.uid!==grant.uid)throw Error('Account changed');
+    const result=rows.flat().filter(([t])=>t>=start&&t<end) as Entry<K>[];
     if(kind==='liquidations'||(result.length===(end-start)/minute && start<=minuteOf(from) && !result.some(([,row])=>row.partial?.length)))this.gaps.delete(kind);
     return result.sort((a,b)=>a[0]-b[0]);
   }
-  async prints(local:Print[],from:number,to:number,min=25000){
-    const rows=await this.range('prints',from,to);
+  async prints(local:Print[],from:number,to:number,min=25000,price?:[number,number]){
+    const rows=await this.range('prints',from,to,{price,min:Math.max(0,min)});
     const seen=new Set(local.map(p=>[p.id,p.t,p.side,p.price,p.usd].join('|')));
     const items=rows.flatMap(([,row])=>row.data).filter(p=>p.t>=from&&p.t<to&&p.usd>=min&&!seen.has([p.id,p.t,p.side,p.price,p.usd].join('|')));
     return [...local,...items].sort((a,b)=>a.t-b.t);
@@ -114,7 +112,13 @@ export class ViewportHistory {
     return [...local,...remote].sort((a,b)=>a.t-b.t);
   }
   async flow(local:FlowFrame,ids:string[]){
-    const rows=await this.range('flow',local.from,local.to);
+    const needed=[...new Set(ids)].sort();
+    if(!needed.length)return local;
+    const starts=new Map(local.instruments.map(item=>[item.id,item.t0]));
+    const missing=needed.filter(id=>(starts.get(id)??minuteOf(this.opened))>minuteOf(local.from));
+    if(!missing.length)return local;
+    const edge=Math.max(...missing.map(id=>starts.get(id)??minuteOf(this.opened)));
+    const rows=await this.range('flow',local.from,Math.min(local.to,edge),{ids:missing});
     const instruments=ids.flatMap(id=>{
       const held=local.instruments.find(item=>item.id===id);
       let edge=held?.t0??minuteOf(this.opened);
@@ -142,9 +146,9 @@ export class ViewportHistory {
     return {...local,instruments};
   }
   async absorption(local:AbsorptionAnswer,ids:string[],mins:number[],from:number,to:number,limit:number,since:number){
-    const rows=await this.range('absorption',from,to);
-    if(since<from||to<minuteOf(this.opened)){
-      const warm=await this.range('absorption',since,Date.now());
+    const [rows,warm]=await Promise.all([this.range('absorption',from,to),
+      since<from||to<minuteOf(this.opened)?this.range('absorption',since,Date.now()):[]]);
+    if(warm.length){
       const known=new Set(rows.map(([t])=>t));
       rows.push(...warm.filter(([t])=>!known.has(t)));
     }

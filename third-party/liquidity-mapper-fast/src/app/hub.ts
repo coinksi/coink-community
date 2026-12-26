@@ -552,7 +552,7 @@ export class Hub {
   #flowMinutesLoading = false; #flowMinutesRetryAt = 0;
   /** The window the print book was last filled for, and the smallest order it was asked from. */
   /** The window of history the print book was last answered for, from which smallest size, and whether the answer was cut to its largest. */
-  #printsWindow: { t0: number; t1: number; min: number; cut: boolean; live: boolean } | null = null;
+  #printsWindow: { price?: [number,number]; t0: number; t1: number; min: number; cut: boolean; live: boolean } | null = null;
   /** The live stream has closed at least once since it last opened, so the next open is a reconnection. */
   #dropped = false;
   /** Counts the times the live stream opened or closed: a history answer can tell whether it was asked for before the stream broke. */
@@ -1545,13 +1545,18 @@ export class Hub {
     if (this.#printsLoading || !(view.t1 > view.t0) || this.#opening() || this.mapFirst()) return;
     const have = this.#printsWindow;
     const narrower = have !== null && have.cut && view.t1 - view.t0 < (have.t1 - have.t0) / 4;
-    if (have && have.min === minUsd && have.t0 <= view.t0 && (have.live || have.t1 >= Math.min(view.t1, Date.now())) && !narrower) return;
+    const inPrice = !have?.price || (view.p0 >= have.price[0] && view.p1 <= have.price[1]);
+    if (have && inPrice && have.min === minUsd && have.t0 <= view.t0 && (have.live || have.t1 >= Math.min(view.t1, Date.now())) && !narrower) return;
     const span = view.t1 - view.t0, from = Math.floor(view.t0 - span * (mirror ? 0.15 : 0.5)), to = Math.ceil(Math.min(view.t1 + span * 0.1, Date.now() + MINUTE)), live = to >= Date.now();
     this.#printsLoading = true;
     const connection = this.#connection;
     // An answer may add its prints whenever it comes, but it covers the window only for the connection it was asked on: one asked before the stream broke says nothing about the time the stream was down.
     // The book keeps a live window open-ended, so the orders the stream adds after it are kept like the window's own.
-    this.source.prints(from, to, minUsd).then(rows => { this.prints.add(rows, { from, to: live ? Infinity : to }); if (connection === this.#connection) this.#printsWindow = { t0: from, t1: to, min: minUsd, cut: rows.length >= PRINTS_PER_ANSWER, live }; this.onPrintsChanged(); }, () => { /* the next frame retries */ }).finally(() => { this.#printsLoading = false; });
+    // Keep extra price bands for small pans. The renderer still ranks across all live and recorded venues.
+    const step = 2 ** Math.floor(Math.log2((view.p1 - view.p0) / 3));
+    const price: [number, number] | undefined = mirror && step > 0 && Number.isFinite(step)
+      ? [(Math.floor(view.p0 / step) - 1) * step, (Math.ceil(view.p1 / step) + 1) * step] : undefined;
+    this.source.prints(from, to, minUsd, price).then(rows => { this.prints.add(rows, { from, to: live ? Infinity : to }); if (connection === this.#connection) this.#printsWindow = { price, t0: from, t1: to, min: minUsd, cut: rows.length >= PRINTS_PER_ANSWER, live }; this.onPrintsChanged(); }, () => { /* the next frame retries */ }).finally(() => { this.#printsLoading = false; });
   }
 
   /**
