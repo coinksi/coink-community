@@ -718,7 +718,10 @@ export default function Workspace(p:Props & {researchStart?:React.ComponentType<
    follow={()=>{if(!v2)return;if(s.market.id!==visibleId||s.tf!==(frame?.interval??p.interval)){p.toast(text('请打开对应市场与周期','Open the matching market and timeframe'));return;}clearSelection();setReuse(s);setSchool(false);document.querySelector<HTMLTextAreaElement>('.assistant-panel .composer textarea')?.focus();}}
    compare={()=>{if(input.trim()){p.toast(text('请先处理对话草稿','Finish your draft first'));return;}void ask(text('对比原快照和现在的变化','Compare the saved snapshot with now'),'agent',s);}}/>;
  const legacyOnChart=chartView==='analysis'&&!selectedChart&&chartMarket?.market?.id&&matchedAnalysis?.observation?.market?.id===chartMarket.market.id;
- return <div style={{'--terminal-toolbar':`${p.toolbarHeight??160}px`} as React.CSSProperties} className={'workspace pro-workspace '+(integrated?'terminal-workspace ':'')+(panel&&!p.aiHost?'':frozenMarket||integrated?'workspace-expanded':'desk-open')}>
+ // The integrated terminal hosts research in a separate window, never in a second grid column.
+ const layoutClass = integrated ? 'terminal-workspace workspace-expanded'
+   : panel && !p.aiHost ? '' : frozenMarket ? 'workspace-expanded' : 'desk-open';
+ return <div style={{'--terminal-toolbar':`${p.toolbarHeight??160}px`} as React.CSSProperties} className={'workspace pro-workspace '+layoutClass}>
   {mark&&floating&&project&&p.active!==false&&createPortal(<div className="mark-popover" role="toolbar" aria-label={text('AI 图形操作','Drawing actions')} style={{left:floating.x,top:floating.y}}>
     <b>AI · {mark.label}</b>
     <button onClick={()=>styleMarks(prev=>({...prev,[mark.id]:(prev[mark.id]??mark.lineStyle)==='solid'?'dashed':'solid'}))}>{(markStyle[mark.id]??mark.lineStyle)==='solid'?text('改虚线','Dash'):text('改实线','Solid')}</button>

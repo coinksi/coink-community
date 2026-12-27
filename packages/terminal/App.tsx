@@ -56,7 +56,7 @@ import { initialResearchTarget } from '../../src/entry-context';
 import { MARKET_INTERVALS, intervalDurationHint, chartInterval } from '../../shared/market-intervals';
 import { PriceWatch } from '../../src/components/PriceWatch';
 import { useTerminalTheme } from '../../src/terminal-theme';
-import { DeskLink, Surface, useDesk, routes } from '../../src/ui/terminal/Desk17';
+import { DeskLink, Surface, useDesk, routes, pathRoute } from '../../src/ui/terminal/Desk17';
 import '../../src/desk17.css';
 const ResearchDesk=loadFeature(async()=>({default:(await import('../../src/ui/terminal/ResearchDesk')).ResearchDesk}),'AI 研究');
 const LiveResearch=loadFeature(async()=>({default:(await import('../../src/ui/terminal/ResearchDesk')).LiveResearch}),'AI 研究');
@@ -164,6 +164,8 @@ export default function App() {
     return {
       ...entry,
       orderFlow,
+      // A passive chat restore must never delay or retarget a live chart.
+      liveChart: pathRoute() === 'chart' && entry.view === 'liquidity',
       view:
         guest || entry.view === 'news' || entry.view === 'liquidity' || orderFlow ? 'workspace' : entry.view,
     };
@@ -226,7 +228,7 @@ export default function App() {
   const { theme, mode, select: selectTheme } = useTerminalTheme(data.settings.theme);
   const [restoringSession, setRestoringSession] = useState(() => {
     try {
-      return !guest && !entryTarget.explicitMarket && Boolean(getScopedItem('coink:active-session'));
+      return !guest && !entryTarget.explicitMarket && !entryTarget.liveChart && Boolean(getScopedItem('coink:active-session'));
     } catch {
       return false;
     }
@@ -416,7 +418,7 @@ export default function App() {
         .then((value) => readAnalysisRecord(value, id))
         .then((value) => {
           if (!controller.signal.aborted && sessionNavigation.current === version) {
-            restoreTarget(value);
+            if (!entryTarget.liveChart) restoreTarget(value);
             setSessionState(value);
           }
         })
@@ -429,7 +431,7 @@ export default function App() {
         });
     else setRestoringSession(false);
     return () => controller.abort();
-  }, [toast, guest, entryTarget.explicitMarket]);
+  }, [toast, guest, entryTarget.explicitMarket, entryTarget.liveChart]);
   const [unread, setUnread] = useState(0),
     [unreadStatus, setUnreadStatus] = useState<'loading' | 'current' | 'stale'>('loading');
   const [dataReady, setDataReady] = useState(guest),
