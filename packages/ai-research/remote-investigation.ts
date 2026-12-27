@@ -19,6 +19,7 @@ export type Start=Pick<Investigation,'input'|'question'|'resume'|'session'|'runI
   model:string;limits:ReturnType<typeof studyLimits>;directory?:ReturnType<NonNullable<Investigation['directory']>>;
   paid:boolean;timeMs:number;
   fileTransfer?:boolean;
+  archiveNews?:boolean;
   direct?:{baseUrl:string;effort?:StudyEffort;budget:AgentBudget};
 };
 export type Action =
@@ -29,6 +30,7 @@ export type Action =
   | {op:'freeze';range?:StudyWindow}
   | {op:'read';study:InspectionScope;task:Task}
   | {op:'around';asset:string;from:number;to:number}
+  | {op:'archiveNews';asset:string;from:number;to:number}
   | {op:'detail';key:string}
   | {op:'source';id:string;params:Record<string,string>}
   | {op:'paid'}
@@ -57,7 +59,9 @@ function scopedSession(p:Investigation):Session {
     if (!analysis && !m.agent && !m.study) continue;
     const previous=messages[i-1];
     if (previous?.role==='user') history.push({id:previous.id,role:'user',content:previous.content,createdAt:previous.createdAt});
-    history.push({id:m.id,role:'assistant',content:m.content,createdAt:m.createdAt,agent:m.agent,study:m.study,analysis});
+    // Historical previews suffice for the turn. Keep the full audit copy in the user's history.
+    const agent=m.agent && {...m.agent,evidence:m.agent.evidence.map(({archive,...summary})=>summary)};
+    history.push({id:m.id,role:'assistant',content:m.content,createdAt:m.createdAt,agent,study:m.study,analysis});
   }
   return {id,symbol,interval,method,createdAt,updatedAt,title:'',messages:history};
 }
@@ -67,6 +71,7 @@ export async function remoteInvestigation(p:Investigation,runtime:ResearchRuntim
   const client=agentClient(p.settings,record,p.guard);
   const id=randomUUID();
   const start:Start={input:p.input,question:p.question,resume:p.resume,session:scopedSession(p),runId:p.runId,
+    archiveNews:!!p.archiveNews&&!p.input.freeOnly&&!p.input.reuse&&!p.input.receipt&&!p.resume,
     stepLimit:plan.steps,model:record.model,limits,timeMs:plan.timeMs,paid:!!p.paid,
     directory:p.querySource && !p.input.freeOnly && !p.input.reuse && !p.input.receipt ? p.directory?.() : undefined};
   return runtime(plan.timeMs/1000,p.signal,async(exchange,signal,endpoint)=>{
@@ -88,6 +93,7 @@ export async function remoteInvestigation(p:Investigation,runtime:ResearchRuntim
         case 'model': {
           if(endpoint) throw Error('Worker dispatch required');
           record.external ||= action.external;
+          record.transport=record.transport&&record.transport!=='relay'?'mixed':'relay';
           return inStudyRole('lead',p.input.preferences.modelId,record.model,async()=>{
             const chunks:ModelChunk[]=[];
             for await(const part of client.stream(action.request,signal)) chunks.push(part);
@@ -96,6 +102,11 @@ export async function remoteInvestigation(p:Investigation,runtime:ResearchRuntim
         }
         case 'freeze': return p.freeze(action.range,signal);
         case 'read': return p.sources(action.study).read?.(action.task,signal);
+        case 'archiveNews': {
+          const {asset,from,to}=action;
+          if(!start.archiveNews||!p.archiveNews||to>(p.input.range?.to??p.input.observed??record.at))throw Error('News archive unavailable');
+          return p.archiveNews({asset,from,to});
+        }
         case 'around': {
           let partial=false;
           const rows=await p.wire.around(action.asset,action.from,action.to,()=>{partial=true});
@@ -150,6 +161,7 @@ export async function remoteInvestigation(p:Investigation,runtime:ResearchRuntim
       const receiptSeq=await governedModelCall({protocol,inputBytes:action.inputBytes,maxOutputTokens:action.maxOutputTokens,signal},async lease=>{
         if(destination()!==direct.baseUrl) throw Error('Model route changed');
         record.calls++;
+        record.transport=record.transport&&record.transport!=='direct'?'mixed':'direct';
         const stop=lease.signal??signal;
         let batch=await receive([{seq,data:{id:lease.receipt.id}}],stop);
         while(!batch.requests.length && !batch.result && (batch.notices.length || batch.preview)) batch=await receive([],stop);
@@ -180,7 +192,8 @@ export async function remoteInvestigation(p:Investigation,runtime:ResearchRuntim
         if (batch.result) {
           const agent=agentRecord.parse(batch.result.agent);
           if (agent.requestId!==p.runId || agent.sessionId!==p.session.id || agent.model!==record.model || agent.calls!==record.calls) throw Error('Research identity mismatch');
-          Object.assign(agent,{input:record.input,output:record.output,cost:record.cost,firstMs:record.firstMs,flashCeiling:record.flashCeiling});
+          Object.assign(agent,{input:record.input,output:record.output,cost:record.cost,firstMs:record.firstMs,flashCeiling:record.flashCeiling,
+            cachedInput:record.input==null?undefined:record.cachedInput,transport:record.transport});
           if (!agent.external) agent.publicSummary=record.publicSummary;
           agent.warnings.push(...record.warnings);
           return {agent,content:batch.result.content,analysis:batch.result.analysis};

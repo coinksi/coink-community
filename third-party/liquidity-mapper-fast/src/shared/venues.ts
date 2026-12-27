@@ -80,7 +80,9 @@ export class BinanceLiquidations extends TradeFeed {
     const d = this.record(this.record(JSON.parse(text))?.data); if (!d) return;
     if (d.e === 'forceOrder') {
       const o = this.record(d.o); if (!o || o.s !== this.symbol) return;
-      const price = num(o.ap) > 0 ? num(o.ap) : num(o.p), amount = num(o.z) > 0 ? num(o.z) : num(o.q), t = num(o.T);
+      // p and q describe the order, not its execution. A partially filled
+      // expired order may still have a positive executed quantity.
+      const price = num(o.ap), amount = num(o.z), t = num(o.T);
       const side = o.S === 'SELL' ? 'long' : o.S === 'BUY' ? 'short' : null;
       if (side && price > 0 && amount > 0 && Number.isFinite(t)) this.emitLiquidation({ t, side, price, amount, notionalUsd: price * amount, kind: 'fill' });
     }

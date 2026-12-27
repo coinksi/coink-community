@@ -28,6 +28,7 @@ export interface ModelAdapter {
   researchSteps?: () => number;
   researchConcurrency?: () => number;
   researchRuntime?: ResearchRuntime;
+  researchNews?: (input:{asset:string;from:number;to:number})=>Promise<unknown>;
   classifyResearch?: (question:string,signal:AbortSignal)=>Promise<'quick'|'standard'>;
 }
 export interface UsageAdapter { researchStats?: (run:string,record:{duration:number;status:string;tools:readonly {name:string;state:string;reused?:boolean}[]})=>void }

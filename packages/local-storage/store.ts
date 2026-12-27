@@ -184,7 +184,10 @@ export class Store {
           if (dirty) { restore(entry); this.rollbacks++; }
           entry.mutable = false;
           entry.rejected = false;
-          if (tenant) this.trim();
+          if (tenant) {
+            this.trim();
+            if(this.onWorkspaceIdle)queueMicrotask(this.onWorkspaceIdle);
+          }
         }
       };
     });
@@ -219,6 +222,11 @@ export class Store {
   }
   workspaceInUse(id: string) {
     return Boolean(this.tenantData.get(id)?.active);
+  }
+  onWorkspaceIdle?:()=>void;
+  activeCache(){
+    const entries=[...this.tenantData.values()].filter(entry=>entry.active>0);
+    return {count:entries.length,bytes:entries.reduce((sum,entry)=>sum+entry.bytes,0)};
   }
   cacheStats() {
     return { entries: this.tenantData.size, serializedBytes: this.bytes(), maxEntries: this.maxEntries,

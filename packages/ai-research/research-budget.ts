@@ -6,7 +6,7 @@ const groups: Record<string, string[]> = {
   derivatives: ['get_open_interest','get_oi_profile','get_funding','get_long_short_ratio'],
   liquidations: ['get_liquidations','get_liquidation_levels'],
   coverage: ['get_coverage','recover_trades','get_venues','resolve_time'],
-  news: ['get_news','get_article','resolve_time'],
+  news: ['get_news_archive','get_news','get_article','get_market_events','resolve_time'],
   chart: ['get_chart','get_drawings','get_drawing_evidence','find_structures','highlight_evidence'],
   drawing: ['find_structures','draw','edit_drawing','hide_drawing','delete_drawing','undo_drawing','redo_drawing'],
   history: ['list_research','recall_research','compare_research','review_observation','record_observation','save_note'],
@@ -16,7 +16,7 @@ const groups: Record<string, string[]> = {
   skills: ['use_skill'],
 };
 const core = ['get_market_context','get_quote','get_candles','get_evidence','recall_research','get_authorized_data'];
-const standard = ['resolve_time','get_venues','get_news','find_structures','calc','compare','list_data_sources','list_paid_sources'];
+const standard = ['resolve_time','get_venues','get_news_archive','get_news','get_market_events','find_structures','calc','compare','list_data_sources','list_paid_sources'];
 
 export function researchTools(registered: string[], contextWindow: number) {
   const available = new Set(registered);

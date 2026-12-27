@@ -43,7 +43,8 @@ export function matchesInstrument(m:StudyMarket){
     default:return false;
   }
 }
-const bucket=z.object({...windowShape,buy:n,sell:n,covered:z.number().int().nonnegative(),recovered:z.boolean()}).strict();
+const bucket=z.object({...windowShape,buy:n,sell:n,covered:z.number().int().nonnegative(),recovered:z.boolean(),
+  outside:z.tuple([n,n]).optional()}).strict();
 export type StudyBucket=z.infer<typeof bucket>;
 const activity=z.object({market,online:z.boolean(),bins:z.array(bucket).max(120),
   preceding:bucket.optional(),

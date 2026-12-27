@@ -111,6 +111,7 @@ function begin(start:Start,discard:()=>void,reviewGraph?:ReviewGraph,send?:Worke
     input:{...input,preferences:{effort:input.preferences.effort,profile:input.preferences.profile,team:input.preferences.team,quant:input.preferences.quant}},
     compute:input.preferences.quant ? data=>request({op:'compute',input:data}) : undefined,
     reviewGraph,
+    archiveNews:start.archiveNews?({asset,from,to})=>request({op:'archiveNews',asset,from,to}):undefined,
     question,session,runId,resume,stepLimit,signal,guard,wire:news?.(signal,wire)??wire,
     settings,
     send:data=>notices.push({type:'delta',data}),

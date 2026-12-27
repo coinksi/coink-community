@@ -43,7 +43,11 @@ export function checkStudyData(d:StudyData,symbol:string,now=Date.now(),snap?:Ch
     if(!matchesInstrument(v.market)||v.market.base!==d.market.base||v.market.kind==='spot'&&(v.oi||v.funding||v.liquidations.length)||
       v.oi&&(v.oi.length!==2||v.oi[0][0]<d.from-300000||v.oi[0][0]>d.from||v.oi[1][0]<=d.from||v.oi[1][0]>d.to)||v.funding&&v.funding[0]>d.to)fail();
     let last=d.from;
-    for(const b of v.bins){if(b.from<last||b.to<=b.from||b.to>d.to||b.covered>b.to-b.from||b.covered%1000||v.sampled&&b.covered)fail();last=b.to;}
+    for(const b of v.bins){
+      if(b.from<last||b.to<=b.from||b.to>d.to||b.covered>b.to-b.from||b.covered%1000||v.sampled&&b.covered)fail();
+      if(b.outside && (b.outside[0]>b.buy||b.outside[1]>b.sell||b.covered===b.to-b.from))fail();
+      last=b.to;
+    }
     if(Boolean(v.firstMove)!==Boolean(v.moveBase)||v.firstMove&&v.moveBase&&(
       v.moveBase[0]<d.from||v.moveBase[0]>=v.firstMove[0]||v.firstMove[0]+1000>d.to||v.firstMove[0]%1000||v.moveBase[0]%1000||
       Math.abs(v.firstMove[1]/v.moveBase[1]-1)<.001))fail();

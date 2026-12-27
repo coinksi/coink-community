@@ -15,10 +15,13 @@ export const agentChallenge=z.object({id:z.string().uuid(),request:z.string().uu
 export type AgentChallenge=z.infer<typeof agentChallenge>;
 export const agentRecord=z.object({version:z.literal(4),requestId:z.string().uuid(),sessionId:z.string().uuid(),symbol:z.string(),interval:z.string(),model:z.string(),at:time,external:z.boolean().optional(),market:z.string().optional(),cutoff:time.optional(),reuse:z.string().uuid().optional(),
  verification:z.enum(['none','quote-matched','unverified']).optional(),
+ cachedInput:z.number().int().nonnegative().optional(),
+ transport:z.enum(['direct','relay','mixed']).optional(),
+ review:z.object({sources:z.number(),excerpts:z.number(),status:z.enum(['accepted','incomplete'])}).optional(),
  stopReason:z.string().optional(),status:z.enum(['completed','capped','partial']),calls:z.number().int().nonnegative(),duration:z.number().nonnegative(),firstMs:z.number().optional(),
  input:z.number().nullable(),output:z.number().nullable(),cost:z.number().optional(),flashCeiling:z.number().optional(),warnings:z.array(z.string()),
- publicSummary:z.string().optional(),tools:z.array(z.object({result:z.string().optional(),source:z.string().optional(),at:z.number().optional(),reused:z.boolean().optional(),name:z.string(),state:z.string(),ms:z.number(),step:z.number(),params:z.string().optional()})),
- evidence:z.array(z.object({id:z.string().regex(/^e\d+$/),name:z.string(),source:z.string(),data:z.string(),at:time,inputs:z.array(z.string()),focus:z.object({market:z.string(),interval:z.string(),from:time,to:time,price:z.number().optional()}).optional()})),
+ publicSummary:z.string().optional(),tools:z.array(z.object({quality:z.enum(['ok','partial','missing']).optional(),result:z.string().optional(),source:z.string().optional(),at:z.number().optional(),reused:z.boolean().optional(),name:z.string(),state:z.string(),ms:z.number(),step:z.number(),params:z.string().optional()})),
+ evidence:z.array(z.object({id:z.string().regex(/^e\d+$/),name:z.string(),source:z.string(),data:z.string(),archive:z.string().max(196608).optional(),at:time,inputs:z.array(z.string()),focus:z.object({market:z.string(),interval:z.string(),from:time,to:time,price:z.number().optional()}).optional()})),
  notes:z.array(z.object({type:z.enum(['note','observation']),text:z.string().max(1200)})),
  offer:z.object({path:z.string(),purpose:z.string(),expires:time,params:z.record(z.string(),z.string())}).optional(),
  focus:z.object({market:z.string(),interval:z.string(),from:time,to:time,price:z.number().optional()}).optional()
