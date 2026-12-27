@@ -25,6 +25,11 @@ test('review scopes evidence to the table cell, instrument, venue and currency',
 
 test('matching quote cannot validate another table value or a disjoint flow window',()=>{
   const quote=()=>({tool:'get_quote',payload:{price:123,unit:'USDT'}});
+  for(const label of ['First observation','Price','观测价','Quote']){
+    assert.deepEqual(reviewClaims(label+' 123 USDT [e1]',quote),[]);
+    assert.ok(reviewClaims(label+' 124 USDT [e1]',quote).length);
+    assert.ok(reviewClaims(label+' 123 USD [e1]',quote).length);
+  }
   const table='市场 | 现价 | 来源\n--- | --- | ---\nBTC | 123 USDT | [e1]';
   assert.deepEqual(reviewClaims(table,quote),[]);
   assert.ok(reviewClaims(table.replace('123','130'),quote).length);
