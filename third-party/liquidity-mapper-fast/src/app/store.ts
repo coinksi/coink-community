@@ -265,6 +265,7 @@ export interface AppState {
   tabPrice: boolean; tabIcon: boolean;
   /** How much recorded history a phone reads when the page opens (app/history-window.ts); read once, at the start. */
   phoneHistory: PhoneHistory;
+  phoneHeat?: boolean;
   /** What a phone's Tape tab shows: the list of every order (the default) or the tape as a chart (`PhoneTape`); kept in this browser, never in a layout. */
   phoneTape: PhoneTape;
   /** What a phone's Flow tab shows: the exchanges' flow (the default) or the flow by order size (`PhoneFlow`, its two keys in the tab's header); kept in this browser, never in a layout. */
@@ -343,7 +344,7 @@ export function savedUnits(saved: Partial<AppState>): Units {
   return Object.hasOwn(saved, 'units') ? readUnits(saved.units) : 'coin';
 }
 
-const PERSISTED: (keyof AppState)[] = ['keepAwake', 'tabPrice', 'tabIcon', 'phoneHistory', 'phoneTape', 'phoneFlow', 'takesLane', 'cellDetails', 'scriptBars', 'barCollapsed', 'material', 'waveStrength', 'timeZone', 'units', 'timeframe', 'layer', 'show', 'cvd', 'flowView', 'trades', 'heatmapSource', 'disabledVenues', 'scope', 'highlight', 'absorption', 'tradeBubbles', 'liquidations', 'keyLevels', 'liqLevels', 'vwap', 'tpo', 'footprint', 'delta', 'sounds', 'heat', 'lt', 'barStats', 'barStatOptions', 'grouping', 'ladderMode', 'ladderShow', 'ladderCurves', 'pullStack', 'ladderCues', 'depthBands', 'depthSource', 'liqBands', 'depthCopies', 'depthFirst', 'ladderVenue', 'ladderVenues', 'theme', 'themePicked', 'themeSlots', 'defaultsRev', 'traded', 'oiMarkets', 'oiChange', 'fundingVenue', 'fundingTable', 'oiTable', 'lsTable', 'ltTable', 'deltaTable', 'sizesTable', 'sizeBars', 'lsMetric', 'lsExchanges', 'lsHl', 'lsHlUnit', 'customMarkets', 'bookMarkets', 'bookPicks', 'draw', 'chartType', 'extremeTags', 'candleColors', 'hiddenLines'];
+const PERSISTED: (keyof AppState)[] = ['keepAwake', 'tabPrice', 'tabIcon', 'phoneHeat', 'phoneHistory', 'phoneTape', 'phoneFlow', 'takesLane', 'cellDetails', 'scriptBars', 'barCollapsed', 'material', 'waveStrength', 'timeZone', 'units', 'timeframe', 'layer', 'show', 'cvd', 'flowView', 'trades', 'heatmapSource', 'disabledVenues', 'scope', 'highlight', 'absorption', 'tradeBubbles', 'liquidations', 'keyLevels', 'liqLevels', 'vwap', 'tpo', 'footprint', 'delta', 'sounds', 'heat', 'lt', 'barStats', 'barStatOptions', 'grouping', 'ladderMode', 'ladderShow', 'ladderCurves', 'pullStack', 'ladderCues', 'depthBands', 'depthSource', 'liqBands', 'depthCopies', 'depthFirst', 'ladderVenue', 'ladderVenues', 'theme', 'themePicked', 'themeSlots', 'defaultsRev', 'traded', 'oiMarkets', 'oiChange', 'fundingVenue', 'fundingTable', 'oiTable', 'lsTable', 'ltTable', 'deltaTable', 'sizesTable', 'sizeBars', 'lsMetric', 'lsExchanges', 'lsHl', 'lsHlUnit', 'customMarkets', 'bookMarkets', 'bookPicks', 'draw', 'chartType', 'extremeTags', 'candleColors', 'hiddenLines'];
 /**
  * The saved settings: the saved keys only, from an object (a backup can bring any text here, backup.ts). The keys spread into the state as
  * they are, without a reader of their own below, are checked for their type here; every other one is read field by field further on.
@@ -358,6 +359,7 @@ export function savedFields(raw: unknown): Partial<AppState> {
   const r = raw as Record<string, unknown>, out: Record<string, unknown> = {};
   const strings = (v: unknown): boolean => Array.isArray(v) && v.every(x => typeof x === 'string');
   const typed: Partial<Record<keyof AppState, (v: unknown) => boolean>> = {
+    phoneHeat: v => typeof v === 'boolean',
     keepAwake: v => typeof v === 'boolean', heatmapSource: v => typeof v === 'string', ladderVenue: v => typeof v === 'string', disabledVenues: strings, ladderVenues: strings,
   };
   for (const key of PERSISTED) if (Object.hasOwn(r, key) && (typed[key]?.(r[key]) ?? true)) out[key] = r[key];

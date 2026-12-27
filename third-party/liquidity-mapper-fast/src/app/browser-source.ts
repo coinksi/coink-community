@@ -6,7 +6,10 @@ import { checkTape } from '../shared/tape.ts';
 import { TIMEFRAMES } from '../shared/series.ts';
 import { LongShortCache, type LsMetric, type LsSeries } from '../shared/long-short.ts';
 import { IdbLsStore } from './browser/ls-store.ts';
-import { webGet } from '../shared/history.ts';
+import { fetchCandles, webGet, webGetWithin } from '../shared/history.ts';
+import { mirror } from './candle-pages.ts';
+import { phonePages } from './phone-chart.ts';
+import { isPhone } from './device.ts';
 import { PriceHistoryCache, priceListing, priceTimeframeMs, type PriceHistoryAnswer } from '../shared/price-history.ts';
 import { toWire } from '../shared/prints.ts';
 import { toWire as liquidationWire, type Liquidation } from '../shared/liquidations.ts';
@@ -303,10 +306,22 @@ export class BrowserSource implements DataSource, VenueControl {
     return { close: () => { if (this.#handlers === handlers) this.#handlers = null; }, tape: on => { this.#tapeOn = on; } };
   }
 
-  async candles(inst: string, tf: string, from: number, to: number): Promise<CandleRow[]> { return this.#call({ method: 'candles', inst, tfMs: TIMEFRAMES[tf] ?? 3_600_000, from, to }); }
+  // Keep recent phone reads on a single cache/cooldown even while the data
+  // worker is still importing recorded trades. Other instruments use the engine.
+  readonly #mobilePages = mirror && isPhone() ? phonePages(webGetWithin(6000), mirror) : null;
+  async candles(inst: string, tf: string, from: number, to: number): Promise<CandleRow[]> {
+    const tfMs = TIMEFRAMES[tf] ?? 3_600_000;
+    const target = this.#mobilePages && /^binance:(BTC|ETH)USDT$/.test(inst) ? priceListing(this.#coin, inst) : null;
+    if (target && this.#mobilePages) {
+      try {
+        return await fetchCandles(inst, tfMs, from, to, this.#mobilePages, target.listing, 12, { pageSize: 1500, buy: true });
+      } catch { return []; }
+    }
+    return this.#call({ method: 'candles', inst, tfMs, from, to });
+  }
   readonly #coin: Coin;
   readonly viewport: ViewportHistory | null;
-  readonly #priceHistory = new PriceHistoryCache(chartHistoryGet);
+  readonly #priceHistory = new PriceHistoryCache(this.#mobilePages ?? chartHistoryGet);
   priceHistory(inst: string, tf: string, from: number, to: number): Promise<PriceHistoryAnswer> {
     const target = priceListing(this.#coin, inst), tfMs = priceTimeframeMs(tf);
     if (!target || !tfMs) return Promise.reject(new Error('Unsupported price history'));

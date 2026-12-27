@@ -1,4 +1,4 @@
-import { HistoryBatch, type DisplayGrant as Ticket, type Slice } from './history-batch.ts';
+import { HistoryBatch, waitForViewport, type DisplayGrant as Ticket, type Slice } from './history-batch.ts';
 import { mirror } from './candle-pages.ts';
 import type { Print } from './prints.ts';
 import { liquidationKey, type Liquidation } from '../shared/liquidations.ts';
@@ -77,7 +77,7 @@ export class ViewportHistory {
     const start=Math.max(minuteOf(from),minuteOf(Date.now()-(heavy?day:7*day)),end-limit);
     if(start>=end)return [];
     this.gaps.add(kind);
-    const grant=await this.ticket();
+    const grant=await waitForViewport(this.ticket(),signal);
     signal.throwIfAborted();
     const batch=this.batch??=new HistoryBatch<Entry<Kind>>(this.coin,new URL('layers',mirror).href,old=>this.ticket(old),signal);
     const requests:Promise<Entry<Kind>[]>[]=[];
@@ -95,7 +95,7 @@ export class ViewportHistory {
         pages.set(key,page);
         value.catch(error=>{
           if(pages.get(key)?.value===value)pages.delete(key);
-          if(!signal.aborted)this.retryAt=Math.max(this.retryAt,Date.now()+(error.status===429?60000:10000));
+          if(!signal.aborted)this.retryAt=Math.max(this.retryAt,Date.now()+(error?.status===429?60000:10000));
         });
       }
       requests.push(page.value);

@@ -64,16 +64,20 @@ export function useAnalysisRecovery(busy: boolean, owner?: string, sessionId?: s
   }, [signature, busy, poll, prefix]);
   // A validated saved result is a link to history, not an in-flight request.
   // Use one decision for rendering and the final storage check immediately before dispatch.
-  const relevant = (request: AnalysisRecoveryRequest) =>
-    !('metadataMissing' in request) && request.sessionId === sessionId &&
-    (Boolean(sessionId) || request.draftId === draftId);
+  // A first turn starts in a draft. Opening it from history uses the request ID as the chat ID.
+  const inChat = (request: PendingAnalysis) => !request.sessionId && request.requestId === sessionId;
+  const relevant = (request: AnalysisRecoveryRequest): request is PendingAnalysis => {
+    if ('metadataMissing' in request) return false;
+    if (sessionId) return request.sessionId === sessionId || inChat(request);
+    return !request.sessionId && request.draftId === draftId;
+  };
   const ended = (request: AnalysisRecoveryRequest) => {
     const state = states[request.requestId];
     return !localAnalysisFlight(request.requestId) && Boolean(state && (['failed','interrupted','deleted','not_found'].includes(state.status) || state.status === 'saved' && state.result));
   };
   const blocks = (request: AnalysisRecoveryRequest) => {
     if (!relevant(request) || ended(request)) return false;
-    return pendingAnalysisBlocks(request, prefix, owner, sessionId);
+    return inChat(request) || pendingAnalysisBlocks(request, prefix, owner, sessionId);
   };
   const begin = (request: PendingAnalysis, replacing?:string) => {
     let existing: AnalysisRecoveryRequest[];
@@ -81,7 +85,7 @@ export function useAnalysisRecovery(busy: boolean, owner?: string, sessionId?: s
     if (!request.sessionId) request = { ...request, draftId };
     const prior = existing.find(row => row.requestId === replacing);
     if (replacing && (!prior || !('message' in prior) || !ended(prior) || !states[replacing]?.canResume ||
-      prior.sessionId !== request.sessionId || prior.symbol !== request.symbol || prior.interval !== request.interval || prior.message !== request.message)) {
+      (!inChat(prior) && prior.sessionId !== request.sessionId) || prior.symbol !== request.symbol || prior.interval !== request.interval || prior.message !== request.message)) {
       throw new Error('原任务已变化，请重新核对断点。');
     }
     // A fresh draft is independent, except that a matching unanswered prompt
@@ -96,5 +100,8 @@ export function useAnalysisRecovery(busy: boolean, owner?: string, sessionId?: s
     try { clearPendingAnalysis(prefix, id); const restored = refresh(); setNotice(''); return restored; }
     catch { setNotice('本机恢复记录暂时无法清除，请重新核对结果。'); return false; }
   };
-  return { requests: requests.filter(relevant), allRequests: requests, states, checking, notice, storageError, locked: requests.some(request => blocks(request)) || Boolean(storageError), begin, complete, verify: () => { refresh(); setPoll(value => value + 1); } };
+  const visible = requests.filter(relevant).map(row => inChat(row) ? {...row, sessionId} : row);
+  const currentStates: Record<string, AnalysisRecoveryState> = sessionId && localAnalysisFlight(sessionId)
+    ? {...states, [sessionId]: {status: 'running'}} : states;
+  return { requests: visible, allRequests: requests, states: currentStates, checking, notice, storageError, locked: requests.some(request => blocks(request)) || Boolean(storageError), begin, complete, verify: () => { refresh(); setPoll(value => value + 1); } };
 }

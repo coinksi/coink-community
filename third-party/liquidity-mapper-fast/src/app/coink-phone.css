@@ -161,3 +161,22 @@ html[data-ckp] .ckp-set .sheet-label { font-size: 14px; }
 
 /* The narrowest phones keep every period in reach. */
 @media (max-width: 359px) { html[data-ckp] .ckp-tools { padding: 0 2px 0 4px; } html[data-ckp] .ckp-tf { gap: 0; } html[data-ckp] .ckp-tf button { flex: 1 1 0; min-width: 0; padding: 0; } html[data-ckp] .ckp-tools > button { width: 34px; } }
+
+/* Settings open a second surface above the chart sheet. Glass must never
+   reveal the controls below it, even while the sheet is sliding. */
+html[data-ckp][data-bar="compact"] :is(.panel, .menu, .sheet, .lv-sheet, .ckp-sheet),
+html[data-ckp][data-material="glass"] :is(.panel, .menu):not(.glass-over) {
+  background: var(--panel);
+  isolation: isolate;
+}
+html[data-ckp] .ckp-set .ckp-heat-toggle {
+  display: flex; align-items: center; justify-content: space-between; width: 100%;
+  min-height: 46px; padding: 0 14px; background: var(--ckp-pick); border-radius: 10px;
+}
+html[data-ckp] .ckp-heat-toggle::after {
+  content: ''; width: 36px; height: 21px; box-sizing: border-box; border: 3px solid var(--muted);
+  border-radius: 12px; background: radial-gradient(circle at 8px center, var(--panel) 7px, transparent 8px) var(--muted);
+}
+html[data-ckp] .ckp-heat-toggle[aria-pressed="true"]::after {
+  border-color: var(--ui); background: radial-gradient(circle at 22px center, var(--panel) 7px, transparent 8px) var(--ui);
+}
