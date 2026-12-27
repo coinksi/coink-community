@@ -21,13 +21,14 @@ function world(handles: Record<string, number>, timelines: Record<number, Row[]>
     calls: [] as { path: string; init?: RequestInit }[],
     users: handles, timelines,
     broken: new Map<string, (path: string) => Response>(),
-    live: 0, peak: 0, hold: 0,
+    live: 0, peak: 0,
     http: async (input: string | URL | Request, init?: RequestInit) => {
       const url = new URL(String(input)), path = url.pathname + url.search;
       w.calls.push({ path, init });
       w.live++; w.peak = Math.max(w.peak, w.live);
       try {
-        if (w.hold) await new Promise(r => setTimeout(r, w.hold));
+        // Let concurrent callers acquire their slots before completing this request.
+        await Promise.resolve();
         const profile = /^\/2\/profile\/([^/]+)$/.exec(url.pathname), list = /^\/2\/profile\/id:(\d+)\/statuses$/.exec(url.pathname);
         const key = profile?.[1] ?? list?.[1] ?? '';
         const override = w.broken.get(key);
@@ -219,10 +220,24 @@ test('an account that keeps resolving to 404 is parked for half an hour', async 
 test('upstream concurrency never exceeds three', async () => {
   const names = ['a1', 'a2', 'a3', 'a4', 'a5', 'a6', 'a7', 'a8'];
   const w = world(Object.fromEntries(names.map((n, i) => [n, 100 + i])), Object.fromEntries(names.map((n, i) => [100 + i, [tweet(i + 1, sec(start), {}, n)]])));
-  w.hold = 15;
   const r = await new XService(w.http, clock().now).poll(names);
   assert.equal(w.peak, 3);
   assert.equal(r.data.length, 8);
+});
+
+test('invalid post dates cannot break rendering or move the next poll cursor', async () => {
+  const valid = sec(start) - 10;
+  const w = world({ alpha: 111 }, { 111: [
+    tweet(1, valid + 0.125), tweet(2, 8_640_000_000_001), tweet(3, Number.MAX_VALUE), tweet(4, 0.0001),
+  ] });
+  const c = clock(), service = new XService(w.http, c.now);
+  const result = await service.poll(['alpha']);
+  const expected = valid * 1000 + 125;
+  assert.deepEqual(result.data.map(post => new Date(post.time).toISOString()), [new Date(expected).toISOString()]);
+  assert.equal(result.accounts[0].lastPostAt, expected);
+  c.add(30_000);
+  await service.poll(['alpha']);
+  assert.equal(new URL(w.calls.at(-1)!.path, 'https://example.org').searchParams.get('since'), String(valid));
 });
 
 test('upstream content is reduced to safe fields', () => {

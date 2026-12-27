@@ -23,4 +23,8 @@ Windows: `CoinK.cmd` prepares a missing build and starts the server. `CoinK.cmd 
 
 Linux Docker Engine (host networking) or Docker Desktop with host networking explicitly enabled: `docker build -t coink-local .` then `docker run --rm --init --network host --mount source=coink-data,target=/workspace/data coink-local`. Open http://127.0.0.1:5173. The service still binds only to loopback. Bridge-mode port forwarding is not supported. Do not use a shared host. Supply your own `--env-file` at run time for optional configuration; protect it separately. Stop the container before copying the volume. Do not run two versions on the same volume.
 
-`npm run build` writes `artifacts/entry-sizes.json`, measuring each Vite entry with and without its static dependency graph; dynamically imported modules are separate. To use installed Chrome instead of bundled Chromium with scripts/browser-check.mjs set COINK_BROWSER_CHANNEL=chrome and COINK_BROWSER_DEPS to a separate Playwright installation root.
+`npm run build` writes `artifacts/entry-sizes.json`, measuring each Vite entry with and without its static dependency graph. Dynamically imported modules are separate.
+
+## Browser checks
+
+After building, set `COINK_BROWSER_DEPS` to a separate Playwright installation root. CI uses Playwright 1.66.1 and installs Chromium Headless Shell with `playwright install --with-deps --only-shell chromium` from that installation. Run `node scripts/browser-check.mjs` from the repository root. To use a locally installed Chrome, set `COINK_BROWSER_CHANNEL=chrome` and skip the shell download.
