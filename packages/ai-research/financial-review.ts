@@ -207,12 +207,15 @@ export function reviewClaims(answer:string,lookup:(id:string)=>Evidence|undefine
     // A real citation alone cannot prove an arbitrary figure. Keep unsupported
     // quantities visible but unverified, including percentages and forecasts.
     const unmatched=text.replace(highLow,'').replace(netAmount,'')
-      .replace(/(?:现价|最新成交价|当前价格|当前价|最新价|last price|current price|spot price)\s*(?:为|是|is|[：:])?\s*(?:约为?|about|around)?\s*(\$)?(\d[\d,]*(?:\.\d+)?)\s*(USD[TC]?|美元|美金)?/gi,
+      .replace(/(?:现价|最新成交价|当前价格|当前价|最新价|观测价|last price|current price|spot price|\bprice\b|\bobservation\b|\bquote\b)\s*(?:为|是|is|[：:])?\s*(?:约为?|about|around)?\s*(\$)?(\d[\d,]*(?:\.\d+)?)\s*(USD[TC]?|美元|美金)?/gi,
         (claim,dollar,raw,unit)=>{
           const currency=unit?.toUpperCase().replace(/美元|美金/,'USD')??(dollar?'USD':undefined);
           const tolerance=0.5*10**-(raw.split('.')[1]?.length??0);
-          return usable.some(({tool,p})=>tool==='get_quote'&&currency&&p.unit===currency&&typeof p.price==='number'&&
-            Math.abs(p.price-Number(raw.replaceAll(',','')))<=tolerance)?'':claim;
+          const valid=/^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?$/.test(raw);
+          const matches=valid&&usable.some(({tool,p})=>tool==='get_quote'&&currency&&p.unit===currency&&typeof p.price==='number'&&
+            Math.abs(p.price-Number(raw.replaceAll(',','')))<=tolerance);
+          if(!matches)issues.add('报价数值或单位与引用不符 / Unconfirmed quote or unit');
+          return matches?'':claim;
         });
     if(figure.test(unmatched)||/(?:现价|开盘价|收盘价|成交额|持仓量|强平金额|资金费率|current price|open interest)\s*[:：为约]?\s*\d/i.test(unmatched))
       issues.add('部分金额或比率尚无逐项数值核验 / Some financial figures require verification');
