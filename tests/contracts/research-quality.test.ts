@@ -41,6 +41,14 @@ test('a partial bucket distinguishes additional observations from confirmed turn
   assert.equal(overlap.full,false);
 });
 
+test('a direction or amount mismatch cannot pass because the citation is present',()=>{
+  const source=()=>({tool:'get_order_flow',payload:{scope:{unit:'USD',full:true,confirmed:{buy:3200000,sell:200000}}}});
+  assert.deepEqual(reviewClaims('净买入 300 万美元 [e1]',source),[]);
+  assert.ok(reviewClaims('净卖出 300 万美元 [e1]',source).length);
+  assert.ok(reviewClaims('净买入 $8.2M [e1]',source).length);
+  assert.ok(reviewClaims('资金流主导 [e1]',()=>({tool:'get_news_archive',payload:{untrusted:[{}]}})).length);
+});
+
 test('check interior and terminal gaps, allow an unclosed final candle',()=>{
   const bars=candleWindow([[1000,1,1,1,1,1],[3000,1,1,1,1,1]],1000,1000,5500);
   assert.deepEqual(bars.gaps,[[2000,3000],[4000,5000]]);

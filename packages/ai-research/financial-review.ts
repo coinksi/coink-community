@@ -1,5 +1,5 @@
 import type {StudyBar,StudyData,StudyMarket,StudyWindow} from '../../shared/market-study.ts';
-import {instrumentUnits} from '../../shared/study-quality.ts';
+import {instrumentUnits,tradeQuality} from '../../shared/study-quality.ts';
 
 type Span=[number,number];
 export function candleWindow(bars:StudyBar[],step:number,from:number|undefined,to:number){
@@ -40,8 +40,9 @@ export function flowScope(data:StudyData,market:string){
     if(last?.[1]===bin.from)last[1]=bin.to;
     else spans.push([bin.from,bin.to]);
   }
-  const full=covered===duration&&!venue.sampled;
-  return {market,from:data.from,to:data.to,full,coveredMs:covered,windowMs:duration,
+  const {state}=tradeQuality(data,venue);
+  const full=state==='full';
+  return {market,from:data.from,to:data.to,state,full,coveredMs:covered,windowMs:duration,
     fullyCoveredBins:spans.slice(0,32),moreSpans:spans.length>32,
     fraction:covered/duration,unit:venue.sampled?venue.market.quote:'USD',
     confirmed:known?{buy:buy-unconfirmedBuy,sell:sell-unconfirmedSell}:null,
@@ -70,7 +71,7 @@ type Payload={
   window?:StudyWindow;scope?:Reading;price?:number;data?:unknown;
 };
 export function qualityOf(p:Payload){
-  if(p.values?.length===0||p.untrusted?.length===0||p.candles?.length===0||p.coverage==='missing'||p.coverage==='unavailable')return 'missing';
+  if((p.values?.length===0&&p.coverage!=='partial')||p.untrusted?.length===0||p.candles?.length===0||p.coverage==='missing'||p.coverage==='unavailable')return 'missing';
   if(p.stale||p.gaps?.length||p.more||p.next||p.scope?.full===false||
     typeof p.coverage==='string'&&/^(partial|sample|loaded bars only)/.test(p.coverage))return 'partial';
   return 'ok';
@@ -106,6 +107,22 @@ const flow=/净流入|净流出|净买|净卖|资金流|主动买|主动卖|订�
 const direction=/主导|导致|驱动|引发|造成|dominat|caused|driven/i;
 const limitation=/不足|未知|仅|样本|缺口|部分|无法|不能|未确认|未覆盖|不完整|可能|partial|sample|insufficient|unknown|cannot|limited/i;
 const highLow=/(?:最高(?:点|价)?|最低(?:点|价)?|高点|低点|\bhigh\b|\blow\b)[^\d\n]{0,14}(\d[\d,]*(?:\.\d+)?)/gi;
+const netAmount=/(净买入|净卖出|净流入|净流出|net buy|net sell)\s*(?:约为?|为|[：:])?\s*([+-]?)\s*(\$?)\s*(\d[\d,]*(?:\.\d+)?)\s*(万|亿|[KMB])?\s*(美元|美金|USD\b)?/gi;
+const scales:Record<string,number>={万:1e4,亿:1e8,K:1e3,M:1e6,B:1e9};
+function conflictingFlow(text:string,readings:Reading[]){
+  for(const [,side,sign,dollar,raw,scale,unit] of text.matchAll(netAmount)){
+    if(!dollar&&!unit)continue;
+    const factor=scales[scale?.toUpperCase()]??1;
+    const sell=/卖出|流出|sell/i.test(side);
+    const amount=Number(raw.replaceAll(',',''))*factor*(sell?-1:1);
+    const tolerance=0.5*factor*10**-(raw.split('.')[1]?.length??0);
+    if((sign==='-'&&!sell)||!readings.some(r=>{
+      if(!r.confirmed||r.unit!=='USD'||!r.full)return false;
+      return Math.abs(r.confirmed.buy-r.confirmed.sell-amount)<=tolerance;
+    }))return true;
+  }
+  return false;
+}
 export function reviewClaims(answer:string,lookup:(id:string)=>Evidence|undefined){
   const issues=new Set<string>();
   let scope='';
@@ -137,6 +154,9 @@ export function reviewClaims(answer:string,lookup:(id:string)=>Evidence|undefine
       issues.add('新闻与行情相邻不足以证实因果 / News timing alone cannot establish causality');
     if(numeric&&!usable.length&&!limitation.test(text))issues.add('报道或元数据无法独立核实金融数字 / Financial figure lacks market evidence');
     const flows=usable.filter(({tool})=>['get_order_flow','get_trades','get_size_flow','query_data_source','get_authorized_data'].includes(tool));
+    const readings=flows.flatMap(({p})=>p.scope?[p.scope]:[]);
+    if(readings.length&&!limitation.test(text)&&conflictingFlow(text,readings))
+      issues.add('主动净额或方向与已确认窗口不符 / Net flow amount or direction not confirmed');
     if(moves&&(numeric||direction.test(text))&&!limitation.test(text)&&(!flows.length||flows.some(({p})=>qualityOf(p)!=='ok')))
       issues.add('资金流依据不完整，不支持全时段判断 / Incomplete flow evidence');
     if(/强平|爆仓|liquidat/i.test(text)&&numeric&&!/观测|抽样|样本|observed|sample/i.test(text))

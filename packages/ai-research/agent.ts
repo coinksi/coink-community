@@ -228,11 +228,17 @@ export async function investigate(p:Investigation){
    const facts=[...toolset.visible.values()].map(({id,...f})=>f);
    const market=q.market??(metric==='bands'?levelsMarket:data.market.id);
    const info=data.venues.find(v=>v.market.id===market)?.market;
-   const scope=live?flowScope(data,market):undefined;
+   const multi=live&&!q.market;
+   const activeScope=live?flowScope(data,market):undefined;
+   const scope=multi?undefined:activeScope;
+   const venues=multi?data.venues.map(v=>{
+     const {fullyCoveredBins,moreSpans,...summary}=flowScope(data,v.market.id)!;
+     return {instrument:instrument(v.market),...summary};
+   }):undefined;
    // Never add potentially overlapping samples. The authorized window is an
    // alternative estimate, and cannot upgrade the local evidence to full.
    let alternate:unknown;
-   if(metric==='pace' && info && range && !scope?.full && !a.freeOnly && !pinned && !a.receipt && !p.resume && p.querySource){
+   if(metric==='pace' && info && range && !activeScope?.full && !a.freeOnly && !pinned && !a.receipt && !p.resume && p.querySource){
      const source=p.directory?.().find(item=>item.capability==='flow-window' && item.access==='authorized');
      if(source){
        try {
@@ -257,7 +263,9 @@ export async function investigate(p:Investigation){
    const gaps=[...Array.isArray(result.gaps)?result.gaps:[],...Array.isArray(trades?.gaps)?trades.gaps:[]];
    const next=Math.min(typeof result.next==='number'?result.next:Infinity,typeof trades?.next==='number'?trades.next:Infinity);
    const incomplete=Number.isFinite(next)||gaps.length||facts.some(f=>f.coverage!=='full')||scope?.full===false;
-   const coverage=!facts.length?'missing':incomplete?'partial':'full';
+   const usable=facts.some(f=>f.coverage!=='missing');
+   const observations=(venues??[scope]).some(v=>v?.observedOutside&&(v.observedOutside.buy>0||v.observedOutside.sell>0));
+   const coverage=!usable&&!observations?'missing':incomplete||!usable?'partial':'full';
    if(coverage!=='full')missing=true;
    const common=[];
    if(scope){
@@ -271,7 +279,7 @@ export async function investigate(p:Investigation){
      metric==='funding'?'Settled percent per original period and normalized per 8h':
      metric==='sizes'?'Reconstructed orders, USD thresholds; amount does not identify participant or position':
      metric==='oi'?'Open interest in base units':undefined;
-   return {market,instrument:info&&instrument(info),basis,scope,common,alternate,
+   return {market:multi?'multiple venues':market,instrument:!multi&&info?instrument(info):undefined,venues,basis,scope,common,alternate,
      window:range??(q.from&&q.to?{from:q.from,to:q.to}:a.range),observed:s.observed,
      coverage,gaps,next:Number.isFinite(next)?next:undefined,values:facts};
  });
