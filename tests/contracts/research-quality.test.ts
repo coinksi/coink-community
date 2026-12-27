@@ -5,6 +5,33 @@ import {bucketFlow} from '../../shared/study-window.ts';
 import {candleWindow,commonWindow,flowScope,qualityOf,reviewClaims,reviewPacket,compareFolds} from '../../packages/ai-research/financial-review.ts';
 import type {StudyData} from '../../shared/market-study.ts';
 
+test('review scopes evidence to the table cell, instrument, venue and currency',()=>{
+  const source=(id:string)=>({tool:'get_candles',payload:{
+    instrument:{id:'binance:BTCUSDT',base:'BTC',quote:'USDT',kind:id==='e1'?'perpetual':'spot'},
+    candles:[[1000,10,12,id==='e1'?9:8,10,1]]}});
+  const table='| 市场 | 最低价 (USDT) | 最高价 | 来源 |\n| --- | --- | --- | --- |\n| 币安 BTC 永续 | 9 | 12 | [e1] |';
+  assert.deepEqual(reviewClaims(table,source),[]);
+  for(const bad of ['现货','OKX 永续','ETH 永续']){
+    assert.ok(reviewClaims(table.replace('永续',bad),source).length);
+  }
+  assert.ok(reviewClaims(table.replace('USDT','USDC'),source).length);
+  assert.ok(reviewClaims(table.replace('9','8 [e2]'),source).length);
+  assert.ok(reviewClaims('币安现货最低价 9 [e1] [e2]',source).length);
+  assert.ok(reviewClaims('现货最低价 8。永续最低价 9 [e1]',source).length);
+  assert.ok(reviewClaims('现货最低价 8 [e2]，未来上涨 46% [e2]',source).length);
+  assert.ok(reviewClaims('快讯直接导致价格跳涨 [e1]',source).length);
+  assert.ok(reviewClaims('UTC 08:20 北京时间 17:20',source).length);
+});
+
+test('matching quote cannot validate another table value or a disjoint flow window',()=>{
+  const quote=()=>({tool:'get_quote',payload:{price:123,unit:'USDT'}});
+  const table='市场 | 现价 | 来源\n--- | --- | ---\nBTC | 123 USDT | [e1]';
+  assert.deepEqual(reviewClaims(table,quote),[]);
+  assert.ok(reviewClaims(table.replace('123','130'),quote).length);
+  const flows=(id:string)=>({tool:'get_order_flow',payload:{scope:{full:true,from:id==='e1'?0:20,to:40}}});
+  assert.ok(reviewClaims('主动买盘主导 [e1] [e2]',flows).length);
+});
+
 test('review keeps early references, discloses excerpts and reports each out-of-sample comparison',()=>{
   const rows=Array.from({length:35},(_,i)=>({id:'e'+(i+1),tool:'get_candles',payload:'a'.repeat(4000),provenance:{source:'exchange'}}));
   const packet=reviewPacket('early [e1], end [e35]',rows);
@@ -46,6 +73,8 @@ test('a direction or amount mismatch cannot pass because the citation is present
   assert.deepEqual(reviewClaims('净买入 300 万美元 [e1]',source),[]);
   assert.ok(reviewClaims('净卖出 300 万美元 [e1]',source).length);
   assert.ok(reviewClaims('净买入 $8.2M [e1]',source).length);
+  assert.ok(reviewClaims('净买入 300 万 USDT [e1]',source).length);
+  assert.ok(reviewClaims('净买入 300 万 [e1]',source).length);
   assert.ok(reviewClaims('资金流主导 [e1]',()=>({tool:'get_news_archive',payload:{untrusted:[{}]}})).length);
 });
 

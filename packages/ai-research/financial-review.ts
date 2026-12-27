@@ -68,7 +68,7 @@ export function instrument(market:StudyMarket){
 type Payload={
   instrument?:StudyMarket;market?:string;coverage?:unknown;gaps?:unknown[];stale?:boolean;
   values?:unknown[];untrusted?:unknown[];candles?:StudyBar[];more?:boolean;next?:unknown;
-  window?:StudyWindow;scope?:Reading;price?:number;data?:unknown;
+  window?:StudyWindow;scope?:Reading;price?:number;unit?:string;data?:unknown;
 };
 export function qualityOf(p:Payload){
   if((p.values?.length===0&&p.coverage!=='partial')||p.untrusted?.length===0||p.candles?.length===0||p.coverage==='missing'||p.coverage==='unavailable')return 'missing';
@@ -103,17 +103,18 @@ export function compareFolds(value:unknown){
   return {coverage:'full',baselineMinusModelRmse:improvement,betterFolds:improvement.filter(n=>n>0).length,
     basis:'Expanding train windows, next bar gross returns, no trading costs. Exploratory only.'};
 }
-const flow=/净流入|净流出|净买|净卖|资金流|主动买|主动卖|订单流|net (?:flow|buy|sell)|order flow/i;
+const flow=/净流入|净流出|净买|净卖|资金流|主动买|主动卖|订单流|净额|net (?:flow|buy|sell)|order flow/i;
+const cause=/导致|驱动|引发|造成|归因于|源于|caused|driven|triggered|due to/i;
 const direction=/主导|导致|驱动|引发|造成|dominat|caused|driven/i;
 const limitation=/不足|未知|仅|样本|缺口|部分|无法|不能|未确认|未覆盖|不完整|可能|partial|sample|insufficient|unknown|cannot|limited/i;
 const highLow=/(?:最高(?:点|价)?|最低(?:点|价)?|高点|低点|\bhigh\b|\blow\b)[^\d\n]{0,14}(\d[\d,]*(?:\.\d+)?)/gi;
-const netAmount=/(净买入|净卖出|净流入|净流出|net buy|net sell)\s*(?:约为?|为|[：:])?\s*([+-]?)\s*(\$?)\s*(\d[\d,]*(?:\.\d+)?)\s*(万|亿|[KMB])?\s*(美元|美金|USD\b)?/gi;
+const netAmount=/(净买入|净卖出|净流入|净流出|净额|net buy|net sell|net flow)\s*(?:约为?|为|[：:])?\s*([+-]?)\s*(\$?)\s*(\d[\d,]*(?:\.\d+)?)\s*(万|亿|[KMB])?\s*(美元|美金|USD\b)?/gi;
 const scales:Record<string,number>={万:1e4,亿:1e8,K:1e3,M:1e6,B:1e9};
 function conflictingFlow(text:string,readings:Reading[]){
   for(const [,side,sign,dollar,raw,scale,unit] of text.matchAll(netAmount)){
-    if(!dollar&&!unit)continue;
+    if(!dollar&&!unit)return true;
     const factor=scales[scale?.toUpperCase()]??1;
-    const sell=/卖出|流出|sell/i.test(side);
+    const sell=/卖出|流出|sell/i.test(side)||(/净额|net flow/i.test(side)&&sign==='-');
     const amount=Number(raw.replaceAll(',',''))*factor*(sell?-1:1);
     const tolerance=0.5*factor*10**-(raw.split('.')[1]?.length??0);
     if((sign==='-'&&!sell)||!readings.some(r=>{
@@ -123,57 +124,128 @@ function conflictingFlow(text:string,readings:Reading[]){
   }
   return false;
 }
+const cites=/\[e\d+\]/gi;
+const tableCells=(line:string)=>line.trim().replace(/^\||\|$/g,'').split('|').map(cell=>cell.trim());
+
+// A reference in a cell belongs to that cell. Only an explicit source column
+// can supply evidence to another cell in the same row.
+function* statements(answer:string){
+  const lines=answer.replace(/[*`]/g,'').split(/\r?\n/);
+  for(let i=0;i<lines.length;i++){
+    const line=lines[i];
+    if(line.includes('|')&&lines[i+1]?.includes('|')&&tableCells(lines[i+1]).every(cell=>/^:?-{2,}:?$/.test(cell))){
+      const headers=tableCells(line);
+      const source=headers.findIndex(h=>/^(?:引用|证据|来源|数据来源|source|evidence|ref)s?$/i.test(h));
+      i+=2;
+      for(;i<lines.length&&lines[i].includes('|');i++){
+        const cells=tableCells(lines[i]);
+        if(cells.length!==headers.length){yield cells.join(' ');continue;}
+        const identity=cells.filter((_,j)=>/^(市场|品种|交易所|币种|指标|资产|market|venue|asset|metric)$/i.test(headers[j])).join(' ').replace(cites,'');
+        for(const [j,cell] of cells.entries()){
+          if(j===source||!/\d|主导|导致|驱动/.test(cell.replace(cites,'')))continue;
+          const ref=cell.match(cites)?'':(cells[source]?.match(cites)??[]).join(' ');
+          const field=headers[j].replace(/[（(](USD[TＣC]?|美元|%)[）)]/i,'');
+          const unit=headers[j].match(/[（(](USD[TＣC]?|美元|%)[）)]/i)?.[1]??'';
+          yield [identity,field,cell,unit,ref].join(' ');
+        }
+      }
+      i--;
+    }else{
+      yield* line.split(/(?<=[。；;！？])\s*(?!\[e\d+\])/i);
+    }
+  }
+}
+
+const exchanges:Record<string,string>={币安:'binance',欧易:'okx',火币:'htx'};
+function sameMarket(text:string,scope:string,source:StudyMarket){
+  const kind=(s:string)=>s.match(/现货|永续|\bspot\b|\bperp(?:etual)?\b/gi);
+  const kinds=kind(text)??kind(scope)??[];
+  const venue=(s:string)=>s.match(/币安|欧易|火币|\b(?:Binance|Bybit|OKX|Coinbase|Bitget|Kraken|HTX|Hyperliquid)\b/gi);
+  const venues=venue(text)??venue(scope)??[];
+  const asset=(s:string)=>s.match(/\b(?:BTC|ETH|SOL|XRP|BNB|DOGE)(?=\b|USD)/gi);
+  const assets=asset(text)??asset(scope)??[];
+  const id=source.id?.split(':')[0].replace(/spot$/,'');
+  return kinds.every(k=>source.kind===(/现货|spot/i.test(k)?'spot':'perpetual'))&&
+    venues.every(v=>(exchanges[v]??v.toLowerCase())===id)&&assets.every(a=>a.toUpperCase()===source.base);
+}
+
 export function reviewClaims(answer:string,lookup:(id:string)=>Evidence|undefined){
   const issues=new Set<string>();
   let scope='';
-  for(const line of answer.split('\n')){
-    if(/^#{1,5} |K\s*线.*(?:现货|永续)|(?:现货|永续).*K\s*线/i.test(line))scope=line;
+  for(const line of statements(answer)){
+    if(/^#{1,6} /.test(line))scope=line;
     const cited=[...line.matchAll(/\[(e\d+)\]/gi)].flatMap(([,id])=>{
-      const ev=lookup(id);
+      const ev=lookup(id.toLowerCase());
       if(!ev?.payload||typeof ev.payload!=='object')return [];
       const p=ev.payload as Payload;
       if(qualityOf(p)==='missing')return [];
       return [{p,tool:ev.tool}];
     });
     const text=line.replace(/\[e\d+\]/gi,'');
-    const numeric=/\d[\d,.]*\s*(?:万|亿|美元|美金|USD[TC]?|BTC|ETH|%)|[$¥]\s*\d/i.test(text);
+    const figure=/\d[\d,.]*\s*(?:万|亿|美元|美金|USD[TC]?|BTC|ETH|[%％])|[$¥]\s*\d/i;
+    const numeric=figure.test(text);
     const moves=flow.test(text);
     const extrema=[...text.matchAll(highLow)];
+    if(cause.test(text)&&!/(?:无法|不能|不足以|未能|尚未|不代表|不能据此|cannot|does not|no evidence|not proven)/i.test(text))
+      issues.add('同期变化无法独立证实因果，需另行核实 / Causality requires independent verification');
+    const utc=text.match(/\bUTC\s*(\d{1,2}):(\d{2})/i);
+    const local=text.match(/北京时间\s*(\d{1,2}):(\d{2})/);
+    if(utc&&local&&(Number(utc[1])>23||Number(utc[2])>59||(Number(utc[1])+8)%24!==Number(local[1])||utc[2]!==local[2]))
+      issues.add('UTC 与北京时间不一致 / UTC and Beijing time disagree');
     if(!cited.length){
-      if((numeric||extrema.length||moves&&direction.test(text))&&!limitation.test(text))
+      if(numeric||extrema.length||moves&&direction.test(text)&&!limitation.test(text))
         issues.add('金融陈述缺少本轮有效依据 / Financial claim lacks usable evidence');
       continue;
     }
-    const markets=cited.flatMap(({p})=>p.instrument?[p.instrument.kind]:[]);
-    const label=/(?:现货|永续|\bspot\b|\bperp(?:etual)?\b)/i.test(text)?text:scope;
-    const spot=/现货|\bspot\b/i.test(label),perp=/永续|\bperp(?:etual)?\b/i.test(label);
-    if(markets.length && spot!==perp && !markets.includes(spot?'spot':'perpetual'))
-      issues.add('市场类型与引用不符 / Market type conflicts with citation');
-    const usable=cited.filter(({tool})=>!['get_news','get_news_archive','get_article','get_market_context','get_venues'].includes(tool));
-    if(direction.test(text)&&!limitation.test(text)&&cited.some(({tool})=>['get_news','get_news_archive','get_article'].includes(tool)))
-      issues.add('新闻与行情相邻不足以证实因果 / News timing alone cannot establish causality');
-    if(numeric&&!usable.length&&!limitation.test(text))issues.add('报道或元数据无法独立核实金融数字 / Financial figure lacks market evidence');
+    const usable=cited.filter(({p,tool})=>!['get_news','get_news_archive','get_article','get_market_context','get_venues'].includes(tool)
+      &&(!p.instrument||sameMarket(text,scope,p.instrument)));
+    if(cited.some(({p})=>p.instrument&&!sameMarket(text,scope,p.instrument))&&!usable.some(({p})=>p.instrument))
+      issues.add('市场、交易所或币种与引用不符 / Instrument conflicts with citation');
+    if(numeric&&!usable.length)issues.add('报道或元数据无法独立核实金融数字 / Financial figure lacks market evidence');
     const flows=usable.filter(({tool})=>['get_order_flow','get_trades','get_size_flow','query_data_source','get_authorized_data'].includes(tool));
     const readings=flows.flatMap(({p})=>p.scope?[p.scope]:[]);
-    if(readings.length&&!limitation.test(text)&&conflictingFlow(text,readings))
+    // A real citation alone cannot prove an arbitrary figure. Keep unsupported
+    // quantities visible but unverified, including percentages and forecasts.
+    const unmatched=text.replace(highLow,'').replace(netAmount,'')
+      .replace(/(?:现价|最新成交价|当前价格|当前价|最新价|last price|current price|spot price)\s*(?:为|是|is|[：:])?\s*(?:约为?|about|around)?\s*(\$)?(\d[\d,]*(?:\.\d+)?)\s*(USD[TC]?|美元|美金)?/gi,
+        (claim,dollar,raw,unit)=>{
+          const currency=unit?.toUpperCase().replace(/美元|美金/,'USD')??(dollar?'USD':undefined);
+          const tolerance=0.5*10**-(raw.split('.')[1]?.length??0);
+          return usable.some(({tool,p})=>tool==='get_quote'&&currency&&p.unit===currency&&typeof p.price==='number'&&
+            Math.abs(p.price-Number(raw.replaceAll(',','')))<=tolerance)?'':claim;
+        });
+    if(figure.test(unmatched)||/(?:现价|开盘价|收盘价|成交额|持仓量|强平金额|资金费率|current price|open interest)\s*[:：为约]?\s*\d/i.test(unmatched))
+      issues.add('部分金额或比率尚无逐项数值核验 / Some financial figures require verification');
+    if(conflictingFlow(text,readings))
       issues.add('主动净额或方向与已确认窗口不符 / Net flow amount or direction not confirmed');
     if(moves&&(numeric||direction.test(text))&&!limitation.test(text)&&(!flows.length||flows.some(({p})=>qualityOf(p)!=='ok')))
       issues.add('资金流依据不完整，不支持全时段判断 / Incomplete flow evidence');
-    if(/强平|爆仓|liquidat/i.test(text)&&numeric&&!/观测|抽样|样本|observed|sample/i.test(text))
-      issues.add('强平金额仅为已观测样本 / Liquidations are observations only');
+    if(moves&&direction.test(text)&&!limitation.test(text)){
+      const first=readings[0];
+      if(!first?.full||first.from===undefined||first.to===undefined||readings.some(r=>!r.full||r.from!==first.from||r.to!==first.to))
+        issues.add('主导性判断缺少共同完整窗口 / No common complete window');
+    }
+    if(/强平|爆仓|liquidat/i.test(text)&&numeric){
+      if(!/观测|抽样|样本|observed|sample/i.test(text))issues.add('强平金额仅为已观测样本 / Liquidations are observations only');
+      if(!usable.some(({tool})=>tool==='get_liquidations'||tool==='get_market_events'))
+        issues.add('缺少强平观测依据 / No liquidation evidence');
+    }
     for(const [match,raw] of extrema){
       const value=Number(raw.replaceAll(',',''));
       const key=/最高|高点|\bhigh\b/i.test(match)?2:3;
-      const candles=usable.flatMap(({p})=>p.candles??[]);
-      const prices=candles.map(b=>b[key]);
-      const extreme=key===2?Math.max(...prices):Math.min(...prices);
-      if(!prices.length||!Number.isFinite(extreme)||Math.abs(extreme-value)>0.5*10**-(raw.split('.')[1]?.length??0))
+      const unit=text.slice(text.indexOf(match)+match.length).trim().match(/^USD[TC]?\b/i)?.[0].toUpperCase();
+      const bars=usable.filter(({p,tool})=>tool==='get_candles'&&p.candles?.length&&
+        (!unit||!p.instrument?.quote||p.instrument.quote===unit)&&
+        (!(p.gaps?.length||p.coverage==='partial')||limitation.test(text)));
+      const instruments=new Set(bars.map(({p})=>p.instrument?.id??p.market));
+      const tolerance=0.5*10**-(raw.split('.')[1]?.length??0);
+      if(instruments.size!==1||!bars.some(({p})=>{
+        const prices=p.candles!.map(b=>b[key]);
+        const extreme=key===2?Math.max(...prices):Math.min(...prices);
+        return Number.isFinite(extreme)&&Math.abs(extreme-value)<=tolerance;
+      }))
         issues.add('历史价位缺少对应 K 线依据 / Historical price not confirmed by cited bars');
     }
-    const utc=text.match(/\bUTC\s*(\d{1,2}):(\d{2})/i);
-    const local=text.match(/北京时间\s*(\d{1,2}):(\d{2})/);
-    if(utc&&local&&((Number(utc[1])+8)%24!==Number(local[1])||utc[2]!==local[2]))
-      issues.add('UTC 与北京时间不一致 / UTC and Beijing time disagree');
   }
   return [...issues];
 }
