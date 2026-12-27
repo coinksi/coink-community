@@ -43,14 +43,18 @@ export function bucketFlow(frame:FlowSeriesFrame|undefined,coverage:CoverageInst
   const {from,to}=window,step=binMs??Math.max(10000,Math.ceil((to-from)/60000)*1000);
   for(let start=from;start<to;start+=step){
     const end=Math.min(to,start+step);let buy=0,sell=0,covered=0;
+    let outsideBuy=0,outsideSell=0;
     for(let t=Math.max(frame.t0,Math.ceil(start/1000)*1000);t+1000<=Math.min(end,frame.t0+frame.buy.length*1000);t+=1000){
       const i=(t-frame.t0)/1000,b=frame.buy[i],s=frame.sell[i];
       if(!Number.isFinite(b+s)||b<0||s<0)continue;
       if(coverage?.spans.some(([a,z])=>a<=t&&z>=t+1000))covered+=1000;
+      else { outsideBuy+=b;outsideSell+=s; }
       buy+=b;sell+=s;
       const px=frame.px?.[i];if(px&&px>0&&b+s>0){moveBase??=[t,px];if(!firstMove&&Math.abs(px/moveBase[1]-1)>=0.001)firstMove=[t,px];}
     }
-    if(covered||buy+sell)bins.push({from:start,to:end,buy,sell,covered,recovered:!!coverage?.recovered.some(([a,z])=>a<end&&z>start)});
+    if(covered||buy+sell)bins.push({from:start,to:end,buy,sell,covered,
+      ...(outsideBuy||outsideSell?{outside:[outsideBuy,outsideSell] as [number,number]}:{}),
+      recovered:!!coverage?.recovered.some(([a,z])=>a<end&&z>start)});
   }
   return {bins,firstMove,moveBase:firstMove?moveBase:undefined};
 }

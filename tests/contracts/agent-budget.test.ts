@@ -39,6 +39,16 @@ async function study(replies:unknown[],bodies:any[],window=128000,count=0,offici
   } as unknown as Parameters<typeof investigate>[0])}finally{globalThis.fetch=saved}
 }
 const names=(body:any)=>body.tools.map((t:any)=>t.function.name);
+test('a length stop leaves a partial answer; supplier errors never become a normal completion',async()=>{
+  const result=(finish_reason:string)=>Response.json({choices:[{finish_reason,message:{content:'unfinished ='}}]});
+  const partial=await study([result('length')],[]);
+  assert.equal(partial.agent.status,'partial');
+  assert.equal(partial.agent.stopReason,'length');
+  assert.equal(partial.content,'unfinished =');
+  for(const reason of ['aborted','content_filter','insufficient_system_resource']){
+    await assert.rejects(study([result(reason)],[]));
+  }
+});
 test('native tools switch groups without widening free access',async t=>{
   for(const window of [8192,32768,128000]) {
     const bodies:any[]=[];

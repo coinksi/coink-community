@@ -118,9 +118,10 @@ export function AgentAnswer({
             {a.tools.length} · {(a.duration / 1000).toFixed(1)}s
           </summary>
           {a.publicSummary&&<p>{a.publicSummary}</p>}
-          {a.tools.map((t,i)=><details key={i} className="rd-query"><summary>{i+1}. {toolLabel(t.name,zh,t.params,marketTimeZoneLabel)} · {t.source??a.market} · {t.reused?(zh?'复用':'Reused'):t.state==='ok'?(zh?'完成':'Done'):t.state==='refused'?(zh?'拒绝':'Refused'):(zh?'未完成':'Incomplete')} · {t.ms} ms</summary><small>{t.at&&new Date(t.at).toLocaleString()}</small><pre>{t.params}</pre><pre>{t.result??(t.state==='ok'?a.evidence.filter(x=>x.name===t.name)[a.tools.slice(0,i).filter(x=>x.name===t.name&&x.state==='ok').length]?.data:'')}</pre></details>)}
+          {a.tools.map((t,i)=><details key={i} className="rd-query"><summary>{i+1}. {toolLabel(t.name,zh,t.params,marketTimeZoneLabel)} · {t.source??a.market} · {t.quality==='missing'?(zh?'无可用数据':'No data'):t.quality==='partial'?(zh?'部分样本':'Partial'):t.state==='invalid_arguments'?(zh?'参数超出范围':'Invalid arguments'):t.reused?(zh?'复用':'Reused'):t.state==='ok'?(zh?'完成':'Done'):t.state==='refused'?(zh?'拒绝':'Refused'):(zh?'未完成':'Incomplete')} · {t.ms} ms</summary><small>{t.at&&new Date(t.at).toLocaleString()}</small><pre>{t.params}</pre><pre>{t.result??(t.state==='ok'?a.evidence.filter(x=>x.name===t.name)[a.tools.slice(0,i).filter(x=>x.name===t.name&&x.state==='ok').length]?.data:'')}</pre></details>)}
         </details>
       )}
+      {a.stopReason==='length'&&<p className="agent-warn" role="status">{zh?'回答未完成 · 已达到输出上限':'Incomplete answer · Output limit reached'}</p>}
       {a.verification==='unverified'&&<p className="agent-warn" role="status">
         {zh?'部分数字或引用未通过核对，请查看下方资料。':'Some figures or references could not be verified. Check the sources below.'}
       </p>}
