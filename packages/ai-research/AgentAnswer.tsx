@@ -114,10 +114,11 @@ export function AgentAnswer({
       {a.tools.length > 0 && (
         <details className="agent-foot rd-completed">
           <summary>
-            {zh ? '调查过程' : 'Investigation'} · {a.tools.filter((tool) => tool.state === 'ok').length}/
+            {zh ? '调查过程 · 执行成功' : 'Investigation · executed'} {a.tools.filter((tool) => tool.state === 'ok').length}/
             {a.tools.length} · {(a.duration / 1000).toFixed(1)}s
           </summary>
           {a.publicSummary&&<p>{a.publicSummary}</p>}
+          <small>{zh?'部分样本':'Partial'} {a.tools.filter(t=>t.quality==='partial').length} · {zh?'无数据':'Empty'} {a.tools.filter(t=>t.quality==='missing').length} · {zh?'复用':'Reused'} {a.tools.filter(t=>t.reused).length}</small>
           {a.tools.map((t,i)=><details key={i} className="rd-query"><summary>{i+1}. {toolLabel(t.name,zh,t.params,marketTimeZoneLabel)} · {t.source??a.market} · {t.quality==='missing'?(zh?'无可用数据':'No data'):t.quality==='partial'?(zh?'部分样本':'Partial'):t.state==='invalid_arguments'?(zh?'参数超出范围':'Invalid arguments'):t.reused?(zh?'复用':'Reused'):t.state==='ok'?(zh?'完成':'Done'):t.state==='refused'?(zh?'拒绝':'Refused'):(zh?'未完成':'Incomplete')} · {t.ms} ms</summary><small>{t.at&&new Date(t.at).toLocaleString()}</small><pre>{t.params}</pre><pre>{t.result??(t.state==='ok'?a.evidence.filter(x=>x.name===t.name)[a.tools.slice(0,i).filter(x=>x.name===t.name&&x.state==='ok').length]?.data:'')}</pre></details>)}
         </details>
       )}
@@ -225,8 +226,8 @@ export function AgentAnswer({
         <summary>
           {zh ? '用量与诊断' : 'Usage & diagnostics'} · {a.calls} {zh ? '次调用' : 'calls'} ·{' '}
           {(a.duration / 1000).toFixed(1)}s{' '}
-          {a.cost !== undefined
-            ? ' · ¥' + a.cost.toFixed(4)
+          {a.transport ? (zh?' · 实扣见账户计算明细':' · See account for charges') : a.cost !== undefined
+            ? (zh?' · 模型估算 ¥':' · Model est. ¥') + a.cost.toFixed(4)
             : a.flashCeiling != null
               ? (zh ? ' · 估算上限 ¥' : ' · est. max ¥') + (Math.ceil(a.flashCeiling * 10000) / 10000).toFixed(4)
               : zh
@@ -236,6 +237,9 @@ export function AgentAnswer({
         <div>
           {zh ? '输入 / 输出' : 'In / Out'} {a.input ?? '—'} / {a.output ?? '—'} tokens · {a.status}{' '}
           {a.stopReason ?? ''}{' '}
+          {a.transport&&<div>{zh?'模型路径':'Model route'} · {a.transport==='direct'?(zh?'研究环境直连':'Direct'):a.transport==='relay'?(zh?'宿主转交':'Relayed'):(zh?'混合':'Mixed')}</div>}
+          {a.cachedInput!=null&&a.input!=null&&<div>{zh?'缓存命中 / 未命中':'Cached / uncached'} {a.cachedInput} / {a.input-a.cachedInput} tokens</div>}
+          {a.review&&<div>{zh?'团队复核':'Team review'} · {a.review.status} · {a.review.sources} {zh?'份资料，节选':'sources, excerpts'} {a.review.excerpts}</div>}
           {a.firstMs != null && (
             <span>
               {' '}

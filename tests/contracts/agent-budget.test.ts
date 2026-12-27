@@ -17,7 +17,7 @@ const prior=Array.from({length:12},()=>[
   {role:'user',content:'history'.repeat(20)},
   {role:'assistant',content:'reply'.repeat(500),agent:{requestId:randomUUID(),at:now,evidence:[],notes:[]}},
 ]);
-async function study(replies:unknown[],bodies:any[],window=128000,count=0,official=false,freeOnly=false){
+async function study(replies:unknown[],bodies:any[],window=128000,count=0,official=false,freeOnly=false,extra={}){
   const saved=globalThis.fetch;
   globalThis.fetch=async(_,options)=>{
     bodies.push(JSON.parse(String(options?.body)));
@@ -36,6 +36,7 @@ async function study(replies:unknown[],bodies:any[],window=128000,count=0,offici
     settings:{provider:'openai-compatible',model:'synthetic',baseUrl:official?'https://api.openai.com/v1/chat/completions':'http://127.0.0.1:12345/v1',apiKey:'synthetic',riskPercent:1,accountBalance:100,theme:'dark'},
     wire:{},guard:noop,authorizeChart:noop,send:noop,progress:noop,directory:()=>[],querySource:async()=>({}),sources:()=>({}),
     freeze:async()=>({data:{market:{id:'BTCUSDT',quote:'USDT'},price:128,series:[],observed:now,received:now}}),
+    ...extra,
   } as unknown as Parameters<typeof investigate>[0])}finally{globalThis.fetch=saved}
 }
 const names=(body:any)=>body.tools.map((t:any)=>t.function.name);
@@ -70,6 +71,30 @@ test('empty news and rejected parameters remain visible and cannot certify marke
   const {agent}=await study([tool('select_tools',{group:'trades'}),tool('get_order_flow',{take:60}),'主动买入 500 万美元'],[]);
   assert.equal(agent.tools[1].state,'invalid_arguments');
   assert.equal(agent.status,'partial');
+});
+test('authorized event replay and news archive are exposed only within the original observation window',async()=>{
+  let reads=0;
+  const extra={
+    directory:()=>[{id:'v17-1',source:'test',access:'authorized',fields:['started'],capability:'flow-window'}],
+    archiveNews:async({to}:{to:number})=>{
+      assert.equal(to,now);
+      reads++;
+      return {source:'archive',untrusted:[],coverage:'partial'};
+    },
+    querySource:async(_id:string,params:Record<string,string>)=>{
+      assert.equal(params.before,String(now));
+      reads++;
+      return {coin:'BTC',events:[{started:now-2000,at:now-1000,last10:{partial:[]},last60:{partial:['spot']}}]};
+    },
+  };
+  const bodies:any[]=[];
+  const result=await study([tool('get_market_events',{coin:'BTC'}),tool('get_news_archive',{asset:'BTC'}),'已核对'],bodies,128000,0,false,false,extra);
+  assert.equal(reads,2);
+  assert.equal(result.agent.external,true);
+  assert.deepEqual(result.agent.tools.map(t=>t.quality),['partial','missing']);
+  const restricted:any[]=[];
+  await study(['done'],restricted,128000,0,false,true,extra);
+  assert.ok(!names(restricted[0]).some((n:string)=>n==='get_news_archive'||n==='get_market_events'));
 });
 test('context rejection retries a smaller body once; irreducible prompt fails immediately',async t=>{
   for (const window of [8192,32768,128000]) {

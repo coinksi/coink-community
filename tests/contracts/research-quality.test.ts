@@ -2,8 +2,18 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {BinanceLiquidations} from '../../third-party/liquidity-mapper-fast/src/shared/venues.ts';
 import {bucketFlow} from '../../shared/study-window.ts';
-import {candleWindow,commonWindow,flowScope,qualityOf,reviewClaims} from '../../packages/ai-research/financial-review.ts';
+import {candleWindow,commonWindow,flowScope,qualityOf,reviewClaims,reviewPacket,compareFolds} from '../../packages/ai-research/financial-review.ts';
 import type {StudyData} from '../../shared/market-study.ts';
+
+test('review keeps early references, discloses excerpts and reports each out-of-sample comparison',()=>{
+  const rows=Array.from({length:35},(_,i)=>({id:'e'+(i+1),tool:'get_candles',payload:'a'.repeat(4000),provenance:{source:'exchange'}}));
+  const packet=reviewPacket('early [e1], end [e35]',rows);
+  assert.deepEqual(packet.slice(0,2).map(row=>row.id),['e1','e35']);
+  assert.equal(packet.length,35);
+  assert.ok(packet.every(row=>row.excerpt));
+  assert.equal(compareFolds({factorModel:{}})?.coverage,'missing');
+  assert.equal(compareFolds({factorModel:{walkForward:[1,2,3,4].map(rmse=>({rmse,baselineRmse:3}))}})?.betterFolds,2);
+});
 
 test('only confirmed liquidation quantity and average execution price count',()=>{
   const feed=new BinanceLiquidations();

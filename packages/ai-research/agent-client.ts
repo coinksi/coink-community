@@ -44,7 +44,11 @@ export function accountUsage(record:AgentRecord,id:string|undefined,baseUrl:stri
     // Official Flash only. Use the published peak, no-cache ceiling,
     // never assume a reseller's price. Expire the estimate unless reviewed.
     if(route?.personal&&/^https:\/\/api\.deepseek\.com(?:\/v1)?\/?$/.test(baseUrl)&&['deepseek-flash','deepseek-v4-flash'].includes(model)&&Date.now()<Date.UTC(2027,0,1))record.flashCeiling=(record.input*2+record.output*8)/1e6;
-    const cached=usage?.prompt_cache_hit_tokens??usage?.input_tokens_details?.cached_tokens??usage?.prompt_tokens_details?.cached_tokens??(rates?.input===rates?.cached?0:undefined);
+    const observed=usage?.prompt_cache_hit_tokens??usage?.input_tokens_details?.cached_tokens??usage?.prompt_tokens_details?.cached_tokens;
+    if(observed!=null&&Number.isSafeInteger(observed)&&observed>=0&&observed<=u.inputTokens&&(record.calls===1||record.cachedInput!=null))
+      record.cachedInput=(record.cachedInput??0)+observed;
+    else delete record.cachedInput;
+    const cached=observed??(rates?.input===rates?.cached?0:undefined);
     if(rates&&cached!=null&&Number.isSafeInteger(cached)&&cached>=0&&cached<=u.inputTokens&&(record.calls===1||record.cost!=null))record.cost=(record.cost??0)+((u.inputTokens-cached)*rates.input+cached*rates.cached+u.outputTokens*rates.output)/1e6;
     else delete record.cost;}
 }

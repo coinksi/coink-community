@@ -692,7 +692,9 @@ export function createApp(store = new Store(), _legacyExchangeDeps: unknown = {}
           checkResearch();
         }
         if(agent.receipt&&(agent.reuse||!attachMarket.receipt(agent.receipt,store.path,req)))throw new RuntimeError(409,'purchase_expired','数据解读凭证已过期 / Expired data');
-        const result=await investigate({runtime:edition?.researchRuntime,compute:agent.preferences.quant?edition?.quantCompute:undefined,input:agent,question:originalMessage,resume:cp?{answer:cp.answer,evidence:cp.evidence,at:cp.at}:undefined,checkpoint:task?.checkpoint,session:{...session,messages:firstQuestion?[]:session.messages,symbol:input.symbol,interval:input.interval,method:input.method},runId,settings,signal,guard:checkResearch,wire,
+        const result=await investigate({runtime:edition?.researchRuntime,
+          archiveNews:edition?.researchNews?input=>{task?.restrict();return edition.researchNews!(input)}:undefined,
+          compute:agent.preferences.quant?edition?.quantCompute:undefined,input:agent,question:originalMessage,resume:cp?{answer:cp.answer,evidence:cp.evidence,at:cp.at}:undefined,checkpoint:task?.checkpoint,session:{...session,messages:firstQuestion?[]:session.messages,symbol:input.symbol,interval:input.interval,method:input.method},runId,settings,signal,guard:checkResearch,wire,
           localReview:!edition,directory:()=>attachMarket.directory(req,store.path),querySource:(id,params,signal)=>{task?.restrict();return attachMarket.research(req,store.path,id,params,signal)},stepLimit:edition?.researchSteps?.(),paid:agent.receipt?()=>attachMarket.receipt(agent.receipt!,store.path,req):undefined,
           authorizeChart:source=>{if(!existingSession?.messages.some(m=>m.agent&&m.analysis===source)){assertMemoryChart(source);assertScopedChartContext(source,scopedInstructions)}},
           send:delta=>emit('study-delta',{delta}),progress:(text,tools)=>emit('status',{stage:'study',text,tools}),

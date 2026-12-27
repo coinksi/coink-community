@@ -77,6 +77,31 @@ export function qualityOf(p:Payload){
 }
 
 type Evidence={tool:string;payload?:unknown};
+// Every source remains addressable, including early evidence and contrary observations.
+export function reviewPacket(answer:string,items:{id:string;tool:string;payload?:unknown;preview?:unknown;provenance:{source:string;as_of?:string}}[]){
+  const cited=new Set([...answer.matchAll(/\[(e\d+)\]/gi)].map(m=>m[1]));
+  const sources=items.map(item=>({...item,cited:cited.has(item.id)})).sort((a,b)=>Number(b.cited)-Number(a.cited));
+  let remaining=16000;
+  return sources.map(({id,tool,cited,payload,preview,provenance},i)=>{
+    const data=payload??preview??null;
+    const raw=JSON.stringify(data);
+    const allowance=Math.min(5000,Math.floor(remaining/(sources.length-i)));
+    const excerpt=raw.length>allowance;
+    const text=excerpt?raw.slice(0,Math.floor(allowance/2))+'…'+raw.slice(-Math.ceil(allowance/2)):raw;
+    remaining-=Math.min(allowance,raw.length);
+    return {id,tool,cited,source:provenance.source,at:provenance.as_of,excerpt,text};
+  });
+}
+
+export function compareFolds(value:unknown){
+  const model=(value as {factorModel?:{walkForward?:{rmse:number;baselineRmse:number}[]}}|null)?.factorModel;
+  if(!model)return;
+  const folds=model.walkForward;
+  if(folds?.length!==4)return {coverage:'missing',reason:'No four-fold out-of-sample comparison'};
+  const improvement=folds.map(row=>row.baselineRmse-row.rmse);
+  return {coverage:'full',baselineMinusModelRmse:improvement,betterFolds:improvement.filter(n=>n>0).length,
+    basis:'Expanding train windows, next bar gross returns, no trading costs. Exploratory only.'};
+}
 const flow=/净流入|净流出|净买|净卖|资金流|主动买|主动卖|订单流|net (?:flow|buy|sell)|order flow/i;
 const direction=/主导|导致|驱动|引发|造成|dominat|caused|driven/i;
 const limitation=/不足|未知|仅|样本|缺口|部分|无法|不能|未确认|未覆盖|不完整|可能|partial|sample|insufficient|unknown|cannot|limited/i;
@@ -107,7 +132,9 @@ export function reviewClaims(answer:string,lookup:(id:string)=>Evidence|undefine
     const spot=/现货|\bspot\b/i.test(label),perp=/永续|\bperp(?:etual)?\b/i.test(label);
     if(markets.length && spot!==perp && !markets.includes(spot?'spot':'perpetual'))
       issues.add('市场类型与引用不符 / Market type conflicts with citation');
-    const usable=cited.filter(({tool})=>!['get_news','get_article','get_market_context','get_venues'].includes(tool));
+    const usable=cited.filter(({tool})=>!['get_news','get_news_archive','get_article','get_market_context','get_venues'].includes(tool));
+    if(direction.test(text)&&!limitation.test(text)&&cited.some(({tool})=>['get_news','get_news_archive','get_article'].includes(tool)))
+      issues.add('新闻与行情相邻不足以证实因果 / News timing alone cannot establish causality');
     if(numeric&&!usable.length&&!limitation.test(text))issues.add('报道或元数据无法独立核实金融数字 / Financial figure lacks market evidence');
     const flows=usable.filter(({tool})=>['get_order_flow','get_trades','get_size_flow','query_data_source','get_authorized_data'].includes(tool));
     if(moves&&(numeric||direction.test(text))&&!limitation.test(text)&&(!flows.length||flows.some(({p})=>qualityOf(p)!=='ok')))
@@ -118,7 +145,9 @@ export function reviewClaims(answer:string,lookup:(id:string)=>Evidence|undefine
       const value=Number(raw.replaceAll(',',''));
       const key=/最高|高点|\bhigh\b/i.test(match)?2:3;
       const candles=usable.flatMap(({p})=>p.candles??[]);
-      if(!candles.length||!candles.some(b=>Math.abs(b[key]-value)<=0.5*10**-(raw.split('.')[1]?.length??0)))
+      const prices=candles.map(b=>b[key]);
+      const extreme=key===2?Math.max(...prices):Math.min(...prices);
+      if(!prices.length||!Number.isFinite(extreme)||Math.abs(extreme-value)>0.5*10**-(raw.split('.')[1]?.length??0))
         issues.add('历史价位缺少对应 K 线依据 / Historical price not confirmed by cited bars');
     }
     const utc=text.match(/\bUTC\s*(\d{1,2}):(\d{2})/i);
