@@ -201,6 +201,8 @@ export interface StudyFiles {
 let studyFiles:StudyFiles|undefined;
 export function installStudyFiles(files:StudyFiles){studyFiles=files}
 
+export const researchHistoryChanges = new EventTarget();
+
 export async function analyzeEvents(body: unknown, signal: AbortSignal, receive: (event: AnalysisEvent) => void): Promise<AnalysisEvent> {
   const version = storageScopeVersion();
   const sessionVersion = accountSessionVersion();
@@ -265,6 +267,8 @@ export async function analyzeEvents(body: unknown, signal: AbortSignal, receive:
       throw new ApiError(message,response.status,error);
     }
     if (!response.body || !response.headers.get('content-type')?.includes('application/x-ndjson')) throw new Error('服务未提供分阶段分析，请刷新页面后重试');
+    if (isRecord(body) && body.delivery === 'agent-v4' && !body.sessionId)
+      researchHistoryChanges.dispatchEvent(new Event('started'));
     const reader = response.body.getReader(), decoder = new TextDecoder(); let pending = '';
     const line=(value:string)=>value.trim()?decode(JSON.parse(value)):undefined;
     try {
@@ -319,11 +323,28 @@ type PublicNewsReader=(path:string,signal:AbortSignal)=>Promise<unknown>;
 let publicNews:PublicNewsReader|undefined;
 export function installPublicNews(reader:PublicNewsReader){publicNews=reader}
 
+// Narrow, one-use responses supplied by the authenticated shell. These must
+// never survive a workspace switch, a new session, a mutation or a state change.
+let initial: {scope:number;session:number;until:number;language:string;values:Map<string,unknown>}|undefined;
+export function primeWorkspace(uid:string,language:string,values:Record<string,unknown>){
+  if(uid!==requestWorkspaceId())return;
+  initial={scope:storageScopeVersion(),session:accountSessionVersion(),until:Date.now()+8000,language,values:new Map(Object.entries(values))};
+}
+export function clearWorkspacePrime(){initial=undefined;}
 export async function api<T = any>(path:string, options:RequestInit = {}):Promise<T> {
   const version = storageScopeVersion();
   const sessionVersion = accountSessionVersion();
   options.signal?.throwIfAborted();
   const method = (options.method ?? 'GET').toUpperCase();
+  if(initial){
+    if(version!==initial.scope || sessionVersion!==initial.session || Date.now()>=initial.until ||
+      (method!=='GET' && !['/ops/activity','/workspace/bookmarks'].includes(path)))clearWorkspacePrime();
+    else if(method==='GET' && initial.values.has(path) && requestHeaders(options.headers).get('X-Coink-Language')===initial.language){
+      const data=initial.values.get(path) as T;
+      initial.values.delete(path);
+      return data;
+    }
+  }
   const deadline = new AbortController();
   const signal = options.signal ? AbortSignal.any([options.signal, deadline.signal]) : deadline.signal;
   const timer = setTimeout(() => deadline.abort(new ApiTimeoutError(!['GET', 'HEAD', 'OPTIONS'].includes(method))), apiDeadlineMs(path));

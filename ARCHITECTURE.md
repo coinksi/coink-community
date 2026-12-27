@@ -14,4 +14,6 @@ The app entry resolves @coink/edition to apps/community. Local configuration, da
 
 The chart engine and upstream notices stay under third-party. npm run build compiles the separate chart toolchain from its lock. No other repository or deployment credentials are required.
 
+When chart history layers are enabled, each viewport batches up to 24 page reads per request. A market, interval or replay change cancels queued and in-flight reads for the previous viewport. A shared display grant renewal can finish for the next view. Each response is validated in full before its pages enter the viewport cache. The offline regression cases are in [chart-efficiency.test.ts](tests/contracts/chart-efficiency.test.ts).
+
 `index.html` points directly at `src/ui/terminal/main.tsx`. The boot module loads `@coink/terminal/App` or `@coink/news/MarketNews`; the terminal loads other workspaces through their public package names. `@coink/edition` supplies hosted/local navigation and the guide destination. Do not recreate the former root App or DataMarket. Toolbar, navigation and the authenticated health endpoint are maintained separately. `scripts/check-boundaries.mjs` rejects new package-to-host imports outside `scripts/host-imports.json`; reduce this migration inventory as consumers move. Do not regenerate it solely to satisfy a check.

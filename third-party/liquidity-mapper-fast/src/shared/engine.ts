@@ -694,7 +694,9 @@ export class Engine {
   }
 
   /** The trades of these instruments added together by size over each of the last `windows` minutes (the page's strip). */
-  sizes(ids: readonly string[], windows: readonly number[], cuts: readonly number[] = []): SizesAnswer { return this.footprints.sizes(ids, windows, this.#cuts(cuts)); }
+  sizes(ids: readonly string[], windows: readonly number[], cuts: readonly number[] = [], history?: readonly import('./footprint.ts').FootprintMinuteRow[]): SizesAnswer {
+    return this.footprints.sizes(ids, windows, this.#cuts(cuts), history);
+  }
 
   /**
    * When `ids` were recorded over the whole minutes of [from, to) (shared/coverage.ts): trades from the coverage record and the footprint's

@@ -130,7 +130,7 @@ export interface DataSource {
   longShort(inst: string, metric: LsMetric, tf: string, from: number, to: number, signal?: AbortSignal, budgetMs?: number, periodMs?: number): Promise<LsSeries>;
   /** Large trades in [from, to), oldest first. */
   /** Large market orders in [from, to) from `minUsd` (the recording's floor when absent), the largest few thousand of them. */
-  prints(from: number, to: number, minUsd?: number): Promise<Print[]>;
+  prints(from: number, to: number, minUsd?: number, price?: [number, number]): Promise<Print[]>;
   /** Liquidations in a window, from the smallest kept or `minUsd` (a server from before them has none). */
   liquidations?(from: number, to: number, minUsd?: number): Promise<Liquidation[]>;
   /** Whale VWAP sums of `ids` in [from, to) from the size band at `minUsd` up, in steps of `stepMs` (a server from before them answers 404). */
@@ -175,7 +175,7 @@ export interface DataSource {
    */
   ltLane?(ids: string[], from: number, to: number, stepMs: number, half: number, onFrame: (frame: LtFrame) => void, signal?: AbortSignal): Promise<void>;
   /** Taker buys and sells per second for each instrument over [from, to), from its first recorded minute in that range. */
-  flow(ids: string[], from: number, to: number): Promise<FlowFrame>;
+  flow(ids: string[], from: number, to: number, display?:boolean): Promise<FlowFrame>;
   /** The same flow a minute at a time, for windows older than the seconds the page holds; a source that keeps no older flow (the browser keeps a day) has none. */
   flowMinutes?(ids: string[], from: number, to: number): Promise<FlowMinutesFrame>;
   /**
@@ -208,7 +208,7 @@ export interface DataSource {
    */
   recover?(request: RecoveryRequest): Promise<RecoveryReport>;
   /** Absorption candidates of each of `ids` starting in [from, to) with a largest credit of at least its `mins` entry (at most `limit` each, the largest first), floors, and the minutes since `since`. */
-  absorption(ids: string[], mins: number[], from: number, to: number, limit: number, since: number): Promise<AbsorptionAnswer>;
+  absorption(ids: string[], mins: number[], from: number, to: number, limit: number, since: number, display?:boolean): Promise<AbsorptionAnswer>;
   /**
    * The absorption column (shared/absorption.ts `AbsorptionProfile`): the marked USD of every group of `ids` that began in [from, to), each at
    * its `thresholds` entry, by price on rows of `rowStep`, none left out, and where the rows may be short. No minutes are read.

@@ -1,3 +1,4 @@
+import { chartHistoryGet } from '../coink-history-status.ts';
 import { BROWSER_RETENTION_MS, Engine } from '../../shared/engine.ts';
 import {recordedHours} from './coink-archive.ts';
 import { browserVenues, restoreSelection } from '../../shared/venues.ts';
@@ -90,7 +91,7 @@ async function init(selected: string[] | null, known: string[] | null, persist: 
   const keeps = persist && typeof indexedDB !== 'undefined';
   publicFlow = history && historyHours > 0 ? new PublicFlowArchive(history) : undefined;
   const venues = [...browserVenues(coin), ...additionalMarkets(coin)];
-  const next = new Engine({ coin, tier, venues, deferred: keeps });
+  const next = new Engine({ coin, tier, venues, deferred: keeps, get: chartHistoryGet });
   next.onAcceptedTrade=trade=>{
     compare?.trade(trade);
     if(trade.instrumentId!==chartInstrument)return;
@@ -206,7 +207,7 @@ async function answer(call: RpcCall, run: Engine): Promise<{ result: unknown; tr
       const local = run.flows.minutes(call.ids, call.from, call.to);
       return { result: publicFlow ? await publicFlow.merge(call.ids, local) : local, transfer: [] };
     }
-    case 'sizes': return { result: run.sizes(call.ids, call.windows, call.cuts ?? []), transfer: [] };
+    case 'sizes': return { result: run.sizes(call.ids, call.windows, call.cuts ?? [], call.history), transfer: [] };
     case 'profile': return { result: run.profile(call.ids, call.from, call.to, call.rowStep), transfer: [] };
     case 'oiProfile': return { result: await run.oiProfile(call.ids, call.from, call.to, call.rowStep), transfer: [] };
     case 'range': return { result: run.range(call.ids, call.from, call.to, call.band, call.rowStep), transfer: [] };

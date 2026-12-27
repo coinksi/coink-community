@@ -172,7 +172,7 @@ export function withEarlier(drawn: readonly CandleRow[], own: ReadonlyMap<number
  * replay a candle not closed by `now` is left out: its final volume says what came later. `coins`: a candle's bar carries its coins too.
  */
 export function stripBars(candles: readonly CandleRow[], tf: number, rows: TimeRows | null, since: number | null, now: number, t0: number, t1: number,
-  place: (start: number) => { x: number; w: number }, exchange: (start: number) => CandleRow | undefined, replay: boolean, coins = false): StripBar[] {
+  place: (start: number) => { x: number; w: number }, exchange: (start: number) => CandleRow | undefined, replay: boolean, coins = false, useCandleForGap = false): StripBar[] {
   const out: StripBar[] = [];
   for (const c of candles) {
     const s = c[0], e = s + tf;
@@ -181,7 +181,9 @@ export function stripBars(candles: readonly CandleRow[], tf: number, rows: TimeR
     // From the recording where it reaches and its rows hold the bar; a bar wholly before the rows asked for is the candle's, never another's
     // bucket; the bar the recording begins inside is the recording's where its rows hold it, else the candle's.
     const gap = i >= 0 ? rows!.gaps[i] ?? null : null, inside = since !== null && s < since;
-    if (rows && since !== null && e > since && i >= 0 && !(inside && gap)) {
+    // A missing multi-venue interval can still have a verified exchange volume.
+    const fallback = useCandleForGap && gap && e <= now && c[5] > 0;
+    if (rows && since !== null && e > since && i >= 0 && !(inside && gap) && !fallback) {
       out.push({ t: s, x, w, source: gap ? 'gap' : inside ? 'partial' : 'recorded', buy: gap ? 0 : rows.buy[i]!, sell: gap ? 0 : rows.sell[i]!, split: !gap, i, gap });
       continue;
     }

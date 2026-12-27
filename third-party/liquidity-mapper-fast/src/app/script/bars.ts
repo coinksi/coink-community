@@ -5,10 +5,11 @@
  * window functions answer in constant time (2026-11-10), so 10,000 candles run from the first in about a third of a second for the VWAP
  * starter and under two seconds for the heat map starter on this PC; a run from the first candle has ten seconds (`FULL_RUN_MS`).
  */
-export const SCRIPT_BARS: readonly number[] = [2_000, 5_000, 10_000, 20_000, 50_000, 100_000];
+const compact = !!import.meta.env?.VITE_CHART_KLINES_URL;
+export const SCRIPT_BARS: readonly number[] = [...(compact ? [320] : []), 2_000, 5_000, 10_000, 20_000, 50_000, 100_000];
 /** The most a script can read: the last choice, and the longest a window can be (`MAX_WINDOW`). */
 export const MOST_SCRIPT_BARS = SCRIPT_BARS[SCRIPT_BARS.length - 1]!;
-export const scriptBarsDefault = (phone: boolean): number => phone ? 2_000 : 10_000;
+export const scriptBarsDefault = (phone: boolean): number => compact ? 320 : phone ? 2_000 : 10_000;
 /** A saved choice, or the default where there is none or it is not one of `SCRIPT_BARS`. */
 export const readScriptBars = (saved: unknown, phone: boolean): number => SCRIPT_BARS.includes(saved as number) ? saved as number : scriptBarsDefault(phone);
 
@@ -16,7 +17,7 @@ export const readScriptBars = (saved: unknown, phone: boolean): number => SCRIPT
  * How many candles the scripts' first candle moves by at a time: the series runs from `scriptStart`, which stays where it is until there
  * are this many more candles than the setting, so a script runs from its first candle once for so many candles, not at every new one.
  */
-export const scriptChunk = (bars: number): number => Math.max(1_000, Math.round(bars / 10));
+export const scriptChunk = (bars: number): number => compact && bars===320 ? 16 : Math.max(1_000, Math.round(bars / 10));
 
 /** Where the scripts' candles begin: the setting's count of candles back from now, on a chunk's boundary (it moves a chunk at a time). */
 export function scriptStart(now: number, tfMs: number, bars: number): number {

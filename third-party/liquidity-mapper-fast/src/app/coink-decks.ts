@@ -63,6 +63,19 @@ export function installDeckMenus(bar: HTMLElement, decks: HTMLElement[], zh:bool
       seg.before(choices);deck.before(periods);
     }
     deck.before(button);
+    // An embedding workspace can supply a dialog and expose the original controls in its settings.
+    if (id === 'alerts' && parent !== window) {
+      try {
+        const offer = new CustomEvent('coink:alerts-ready', { cancelable: true, detail: { button, name } });
+        if (!parent.dispatchEvent(offer)) {
+          button.removeAttribute('aria-expanded');
+          button.removeAttribute('aria-controls');
+          button.setAttribute('aria-haspopup', 'dialog');
+          button.onclick = () => { close(); parent.dispatchEvent(new Event('coink:open-events')); };
+          continue;
+        }
+      } catch { /* cross-origin embeds keep the local menu */ }
+    }
     const open = () => {
       close();
       active = {button, deck};

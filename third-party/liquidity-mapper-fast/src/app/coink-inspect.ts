@@ -1,13 +1,54 @@
 import {blank,type Challenge,type Datum,type Page} from '../../../../shared/study-inspection.ts';
 import type {DataSource} from './source.ts';
 import {bandRows} from './coink-history.ts';
-import {currentCoin,scaledUsd} from './coin.ts';
+import {currentCoin,scaledUsd,sizeScale} from './coin.ts';
+import {sizeBucket,SIZE_EDGES} from '../shared/footprint.ts';
+import {PRINT_FLOOR_USD,PRINTS_PER_ANSWER} from '../shared/prints.ts';
+import {bucketFlow} from '../../../../shared/study-window.ts';
 import {readFunding,isFundingVenue} from './funding.ts';
 import {markedPart} from '../shared/absorption.ts';
 import {touchOf} from './depth-series.ts';
 import {TIMEFRAMES} from './hub.ts';
 import {historyUrl} from './history-url.ts';
 const minute=60000;
+
+// A short window can straddle two minutes without containing either. Use completed
+// orders for the large bands, never assign a whole second's turnover to one order.
+async function rollingSizes(src:DataSource,id:string,from:number,to:number){
+  if(!src.studyEvents)return;
+  const scale=sizeScale();
+  const [[prints],frame,coverage]=await Promise.all([
+    src.studyEvents(from,to,scaledUsd(PRINT_FLOOR_USD),scaledUsd(100)),
+    src.flow([id],from,to).catch(()=>undefined),
+    src.coverage?.([id],'trades',from,to).catch(()=>undefined),
+  ]);
+  if(prints.length>=PRINTS_PER_ANSWER)return;
+  const bars=Array.from({length:(to-from)/1000},(_,i)=>({
+    t:from+i*1000,stats:{buy:SIZE_EDGES.map(()=>0),sell:SIZE_EDGES.map(()=>0)},
+  }));
+  for(const order of prints){
+    if(order.id!==id||order.t<from||order.t>=to)continue;
+    const band=sizeBucket(order.usd/scale);
+    const bar=bars[Math.floor((order.t-from)/1000)]!;
+    if(band>0)bar.stats[order.side][band]!+=order.usd;
+  }
+  const tape=frame?.instruments.find(r=>r.id===id);
+  const spans=coverage?.instruments.find(r=>r.id===id);
+  const {bins}=bucketFlow(tape,spans,{from,to},1000);
+  // Only estimate the residual when every second is covered and both sides reconcile.
+  if(bins.length!==bars.length||bins.some(r=>r.covered!==1000))return {bars,complete:false};
+  for(const [i,{stats}] of bars.entries()){
+    for(const side of ['buy','sell'] as const){
+      const total=bins[i]![side],large=stats[side].reduce((sum,value)=>sum+value,0);
+      // The worker sends Float32 flow totals but keeps order values as doubles.
+      const rounded=Math.fround(large);
+      if(rounded>total)return {bars,complete:false};
+      stats[side][0]=rounded===total?0:total-large;
+    }
+  }
+  return {bars,complete:true};
+}
+
 export async function inspect(src:DataSource,c:Challenge,tick:number,ice:[number,string,number,number][],signal:AbortSignal):Promise<Page>{
  const q=c.task,{market:id,metric:m,from,to}=q,ids=[id],step=Math.max(tick,q.step??tick),venue=id.split(':')[0]!;
  const a=Math.ceil(from/minute)*minute,b=Math.floor(to/minute)*minute;
@@ -59,14 +100,20 @@ export async function inspect(src:DataSource,c:Challenge,tick:number,ice:[number
      if(s.status!=='ok'||!s.population||s.population!==population&&!(population==='accounts'&&s.population==='activeAccounts')){gaps.push([t,end]);continue;}
      for(const r of s.points)if(r.t>=t&&r.t<end)add(r.t,r.t+s.periodMs,[100*r.long,100*(1-r.long),s.population==='activeAccounts'?1:0]);
    }
- }else if(a>=b)return blank('precision');
- else if(m==='sizes'){
+ }else if(m==='sizes'){
+   const rolling=a>=b,unit=rolling?1000:minute;
+   const start=Math.ceil(from/unit)*unit,end=Math.floor(to/unit)*unit;
+   if(start>=end)return blank('precision');
    const floors=[0,25000,100000,500000,1000000,5000000].map(x=>scaledUsd(x));
-   const f=await src.footprint(id,'1m',a,b,tick,[],undefined,false,true);
-   const sums=floors.map(()=>[0,0,0,0,0,0,0]),mid=(a+b)/2;
+   const seconds=rolling?await rollingSizes(src,id,start,end):undefined;
+   signal.throwIfAborted();
+   if(rolling&&!seconds)return blank(src.studyEvents?'incomplete':'precision');
+   const bars=seconds?.bars??(await src.footprint(id,'1m',a,b,tick,[],undefined,false,true)).bars;
+   if(seconds&&!seconds.complete)note='partial';
+   const sums=floors.map(()=>[0,0,0,0,0,0,0]),mid=(start+end)/2;
    let n=0;
-   for(const r of f.bars){
-     if(r.t<a||r.t+minute>b||r.stats?.buy.length!==8||r.stats.sell.length!==8){note='incomplete';continue;}
+   for(const r of bars){
+     if(r.t<start||r.t+unit>end||r.stats?.buy.length!==8||r.stats.sell.length!==8){note='incomplete';continue;}
      // Native size buckets have two extra splits at 50k and 250k. The custom-cut API only accepts four thresholds.
      const ranges=[0,1,3,5,6,7,8],stats=r.stats;n++;
      sums.forEach((pair,i)=>{for(let j=0;j<2;j++){
@@ -74,8 +121,12 @@ export async function inspect(src:DataSource,c:Challenge,tick:number,ice:[number
        pair[4]!+=j?-usd:usd;if(j===0)continue;pair[5]=Math.min(pair[5]!,pair[4]!);pair[6]=Math.max(pair[6]!,pair[4]!);
      }});
    }
-   if(n)for(const [i,r] of sums.entries())add(a,b,[floors[i]!,floors[i+1]??0,r[0]!,r[1]!,r[4]!,n,r[5]!,r[6]!,r[2]!,r[3]!]);
- }else if(m==='whale'){
+   if(n)for(const [i,r] of sums.entries()){
+     if(seconds&&!seconds.complete&&(i===0||!r[0]&&!r[1]))continue;
+     add(start,end,[floors[i]!,floors[i+1]??0,r[0]!,r[1]!,r[4]!,n*unit/minute,r[5]!,r[6]!,r[2]!,r[3]!]);
+   }
+ }else if(a>=b)return blank('precision');
+ else if(m==='whale'){
    if(!src.printSums)return blank('unsupported');
    for(const floor of [100000,250000,1000000,5000000].map(x=>scaledUsd(x))){
      if(q.minUsd&&floor<q.minUsd)continue;

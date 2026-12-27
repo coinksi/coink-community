@@ -595,6 +595,11 @@ export class Toolbar {
     };
     this.#liqLevels.onclick = () => this.store.set(togglePatch(this.store.state, 'liqLevels'));
     this.#alertSplits = { highlights: splitButton(this.#highlights, this.#alertKeys.highlights), notify: splitButton(this.#notifyButton, this.#alertKeys.notify), sound: splitButton(this.#soundButton, this.#alertKeys.sound), waves: splitButton(this.#glass, this.#alertKeys.waves) };
+    const switches = { highlights: this.#highlights, notify: this.#notifyButton, sound: this.#soundButton, waves: this.#glass };
+    for (const id of Object.keys(switches) as (keyof typeof switches)[]) {
+      switches[id].dataset.alertSwitch = id;
+      this.#alertKeys[id].dataset.alertConfig = id;
+    }
     this.#alertKeys.notify.onclick = () => this.#openNotify(this.#alertKeys.notify);
     this.#notifyBell.onclick = () => this.#openNotify(this.#notifyBell);
     // The lamp switches Notify; with nowhere to send yet it opens the panel instead, where a pop-up or a phone channel is set up.

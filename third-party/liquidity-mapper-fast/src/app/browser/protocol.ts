@@ -27,7 +27,7 @@ export type RpcCall =
   | { method: 'printSums'; ids: string[]; from: number; to: number; minUsd: number; stepMs: number }
   | { method: 'flow'; ids: string[]; from: number; to: number }
   | { method: 'flowMinutes'; ids: string[]; from: number; to: number }
-  | { method: 'sizes'; ids: string[]; windows: number[]; cuts?: number[] }
+  | { method: 'sizes'; ids: string[]; windows: number[]; cuts?: number[]; history?: import('../../shared/footprint.ts').FootprintMinuteRow[] }
   | { method: 'profile'; ids: string[]; from: number; to: number; rowStep: number }
   | { method: 'oiProfile'; ids: string[]; from: number; to: number; rowStep: number }
   | { method: 'range'; ids: string[]; from: number; to: number; band: { p0: number; p1: number } | null; rowStep: number }

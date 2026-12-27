@@ -22,7 +22,11 @@ export function observations(s:MarketStudy,q:Task,page:Page){
      push(r,`${m==='forced'?x>0?text('空头','Short'):text('多头','Long'):side} ${b} USD @ ${r.p} ${market.quote}`+(m==='prints'?` · ${c} fills`:m==='absorption'?` · ${c} ms`:''));
    }else if(m==='sizes'){
      if(n<=0||Math.abs(z-w-k)>0.01||Math.min(x,y,z,w,u,v)<0)continue;
-     push(r,`${a}–${y?b:'∞'} USD · ${text('买/卖','Buy/sell')} ${c}/${d} USD · Delta ${e} · CVD ${fmt(l)}…${fmt(h)} · ${n} min · ${fmt((z+w)/(60*n))} USD/s · ${text('前后半段','Halves')} ${fmt(u)}/${fmt(v)} USD`);
+     const rolling=r.from%60000!==0||r.to%60000!==0;
+     const duration=rolling?`${(r.to-r.from)/1000} s`:`${n} min`;
+     const estimate=rolling&&x===0?text('（差额估计）',' (residual estimate)'):'';
+     const band=`${a}–${y?b:'∞'} USD${estimate}`;
+     push(r,`${band} · ${text('买/卖','Buy/sell')} ${c}/${d} USD · Delta ${e} · CVD ${fmt(l)}…${fmt(h)} · ${duration} · ${fmt((z+w)/(60*n))} USD/s · ${text('前后半段','Halves')} ${fmt(u)}/${fmt(v)} USD`);
    }else if(m==='whale')push(r,`≥${a} USD · ${text('买/卖','Buy/sell')} ${z?fmt(y/z):'—'} / ${k?fmt(w/k):'—'} ${market.quote} · ${b}/${d} USD`);
    else if(m==='candles'){
      if(y<Math.max(x,w)||z>Math.min(x,w)||r.p!==w)continue;

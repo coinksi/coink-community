@@ -1,4 +1,6 @@
 import './coink-news-marker.css';
+import { isPhone } from './device.ts';
+import { phoneDefaults } from './phone-chart.ts';
 import { historyHint } from './coink-history-status.ts';
 import {DrawingLayer} from './coink-drawings.ts';
 import {switchLanguage} from './i18n-load.ts';
@@ -32,6 +34,7 @@ function palette(theme:unknown) {
 }
 export function prepareTerminal(store: Store, params:URLSearchParams, choice:CoinChoice) {
   if (!embedded()) return;
+  if (isPhone()) phoneDefaults(store.state);
   const venue=params.get('venue'), interval=params.get('tf');
   // Extra SDK markets aren't in the original coin catalogue. Hub.start also
   // requires an exact match in this coin's boot list before selecting one.
@@ -50,6 +53,20 @@ export function prepareTerminal(store: Store, params:URLSearchParams, choice:Coi
 export function connectTerminal(store:Store, heat:HeatPane, ladder:LadderPane, hub:Hub, revealChart:()=>void) {
   if (!embedded()) return;
   hub.exactMarket=true;
+  const viewport=hub.source instanceof BrowserSource ? hub.source.viewport : null;
+  if (isPhone()) heat.heatVisible=store.state.phoneHeat===true;
+  else if (viewport) heat.heatVisible=false;
+  if(viewport){
+    viewport.heat=heat.heatVisible;
+    viewport.footprint=store.state.show.footprint;
+  }
+  if (viewport || isPhone()) {
+    hub.visibleBars=()=>{
+      const width=TIMEFRAMES[store.state.timeframe]??60000;
+      const bars=(Math.min(Date.now(),heat.view.t1)-heat.view.t0)/width;
+      return bars>0 && bars<=500 ? bars : 103;
+    };
+  }
   const setObi=mountImbalance(ladder,store);
   const roundTrip=exchangeRtt();
   const toolbar=document.querySelector<HTMLElement>('#app > .toolbar');
@@ -130,10 +147,15 @@ export function connectTerminal(store:Store, heat:HeatPane, ladder:LadderPane, h
     if(reference){
       const fallback=s.candles.length && s.seriesInstrument && s.seriesInstrument!==s.marketId;
       const short=!s.replay&&s.marketId&&(!same||s.candles.length<2||(fresh&&!ready));
-      reference.hidden=!fallback&&!short;
+      const gap=viewport?.incomplete&&!s.replay;
+      reference.hidden=!fallback&&!short&&!gap;
       reference.textContent=fallback?(language()==='zh'?'参考 K 线：':'Reference candles: ')+s.seriesInstrument:
         short?historyHint(s.marketId,language()==='zh')||(language()==='zh'?'本所历史 K 线待补':'Awaiting market history'):'';
       reference.title=language()==='zh'?'当前市场的历史数据不齐，参考 K 线不用于本所统计。':'History incomplete. Reference candles are excluded from this market’s statistics.';
+      if(gap&&!fallback&&!short){
+        reference.textContent=language()==='zh'?'部分历史图层覆盖不全':'Partial layer history';
+        reference.title=language()==='zh'?'缺少记录的时段留空，不能据此判断没有成交。':'Unrecorded intervals are unknown.';
+      }
     }
     const delay=document.getElementById('coink-delay');
     if(delay){
@@ -285,7 +307,9 @@ export function connectTerminal(store:Store, heat:HeatPane, ladder:LadderPane, h
       obi=!!enabled; setObi(obi);
       if (obi && !store.state.show.book) store.set({show:{...store.state.show,book:true}});
     } else if (action==='heat') {
+      if (isPhone()) store.set({phoneHeat:!!enabled});
       heat.heatVisible=!!enabled;
+      if(viewport){viewport.heat=heat.heatVisible;hub.refreshDepth();}
       heat.invalidate();
     } else if(action==='backup'||action==='screenshot') {
       toolbar?.dispatchEvent(new Event('coink:'+action));
@@ -300,6 +324,15 @@ export function connectTerminal(store:Store, heat:HeatPane, ladder:LadderPane, h
   };
   const unsubscribe=store.subscribe((s,c)=>{
     if(c.has('marketId')||c.has('timeframe')||c.has('replay')){drawings.marks=[];drawings.hits=[];savedDepth=undefined;}
+    if(viewport){
+      viewport.footprint=store.state.show.footprint;
+      if(c.has('marketId')||c.has('timeframe')||c.has('replay'))viewport.cancel();
+    }
+    if(c.has('phoneHeat') && isPhone() && heat.heatVisible!==s.phoneHeat){
+      heat.heatVisible=!!s.phoneHeat;
+      if(viewport){viewport.heat=heat.heatVisible;hub.refreshDepth();}
+      heat.invalidate();publish();
+    }
     if(c.has('liqLevels')||c.has('show')||c.has('depthSource'))layers();
     if(c.has('levels'))reader.sample();
     if(c.has('markets')||c.has('scope')||c.has('disabledVenues')||c.has('replay'))updateComparison();

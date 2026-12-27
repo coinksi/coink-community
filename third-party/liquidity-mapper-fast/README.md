@@ -8,4 +8,10 @@ Coink keeps the six control groups, panes, splitters and chart layers. It maps t
 
 The browser worker connects the original venue families and adds Gate, HTX, Kraken and KuCoin through the Order Flow Screener adapters. The BTC defaults cover 11 exchanges / 19 markets. Coverage depends on listings, network and browser restrictions. Book, accepted trade, open-interest and liquidation events are shared with optional studies without starting duplicate exchange clients. The additional adapters supply live feeds; not all have native historical candles. The original fallback can display a reference series; Coink labels it and excludes it from live chart analysis. `scripts/build-liquidity.mjs` uses the original lockfile and build config. The optional Community recorder packages the original Node server and `ws` for private installation, with its own upstream BTC feed set. It does not create historical Hyperliquid liquidation-level snapshots.
 
+## Candle history
+
+When configured, `VITE_CHART_KLINES_URL` serves recent Binance BTCUSDT and ETHUSDT futures pages. The chart caches closed candles for seven days. Overlapping views share identical in-flight page requests. Closing a view cancels its own wait, and the last reader to leave cancels the download. A 401, 403 or 451 response stops the read. Transient mirror failures fall back to the original venue request.
+
+Run `node --import tsx --test tests/contracts/chart-backfill.test.ts tests/contracts/viewport-history.test.ts` from the repository root to check routing, cancellation and the cache window offline.
+
 Data: [liquiditymapper.com](https://liquiditymapper.com/). The hosted recording and Hyperliquid levels services have [separate data terms](https://liquiditymapper.com/terms/#data-credit). The price-level snapshots use MarketLens and HyperTracker. Service availability and paid data access are controlled by their operators.

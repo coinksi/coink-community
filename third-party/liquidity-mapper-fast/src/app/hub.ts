@@ -45,6 +45,8 @@ import { TapeRing, tapeCapacity } from './tape/ring.ts';
 import { isPhone } from './device.ts';
 import type { SumRow } from '../shared/print-sums.ts';
 import { ChartPriceHistory } from './price-history.ts';
+import { chartHistoryGet } from './coink-history-status.ts';
+import { mirror } from './candle-pages.ts';
 import { ColumnHolds, columnReach, columnStepFor, overviewStep, settledBefore, type ColumnDrop } from './column-holds.ts';
 /** How many VWAP histories are kept before those not asked for in five minutes are let go (one market's lines use up to nine). */
 const VWAP_HISTORIES = 16;
@@ -55,7 +57,7 @@ const SCRIPT_HISTORIES = 4;
 /** Short spans of candles kept (`spanBars`): an anchored VWAP's first stretch and a rule's minutes, a few each. */
 const SPANS = 64;
 /** The candle histories' requests: a queue per exchange host, which waits after a venue says it was asked too often (`pacedFetcher`). */
-const historyGet = pacedFetcher(webGet);
+const historyGet = pacedFetcher(chartHistoryGet);
 
 import {TIMEFRAMES} from '../shared/series.ts';
 export {TIMEFRAMES};
@@ -429,6 +431,7 @@ export class Hub {
     if (h) this.#scriptHistories.delete(key);
     else {
       h = new KeyLevelHistory(historyGet, Date.now, 60_000, (bars + scriptChunk(bars)) * tfMs + 2 * 86_400_000);
+      h.alignDay = !mirror;
       h.withBuy = true;
       if (this.#scriptHistories.size >= SCRIPT_HISTORIES) this.#scriptHistories.delete(this.#scriptHistories.keys().next().value!);
     }
@@ -488,7 +491,7 @@ export class Hub {
   candleTaker(tfMs: number): KeyLevelHistory {
     const key = `taker|${tfMs}`;
     let h = this.#profileHistories.get(key);
-    if (!h) { h = new KeyLevelHistory(historyGet, Date.now, 60_000, 3 * 365 * 86_400_000); h.withBuy = true; this.#profileHistories.set(key, h); }
+    if (!h) { h = new KeyLevelHistory(historyGet, Date.now, 60_000, 3 * 365 * 86_400_000); h.withBuy = true; h.alignDay = !mirror; this.#profileHistories.set(key, h); }
     return h;
   }
   /** Short spans of candles read once (`spanBars`), the last `SPANS` asked for. */
@@ -549,7 +552,7 @@ export class Hub {
   #flowMinutesLoading = false; #flowMinutesRetryAt = 0;
   /** The window the print book was last filled for, and the smallest order it was asked from. */
   /** The window of history the print book was last answered for, from which smallest size, and whether the answer was cut to its largest. */
-  #printsWindow: { t0: number; t1: number; min: number; cut: boolean; live: boolean } | null = null;
+  #printsWindow: { price?: [number,number]; t0: number; t1: number; min: number; cut: boolean; live: boolean } | null = null;
   /** The live stream has closed at least once since it last opened, so the next open is a reconnection. */
   #dropped = false;
   /** Counts the times the live stream opened or closed: a history answer can tell whether it was asked for before the stream broke. */
@@ -668,6 +671,7 @@ export class Hub {
   }
   /** Where the depth begins for framing a view (`HeatPane.fit`): as `depthSince`, the long history counted from when it is known to be coming. */
   framedSince(): number {
+    if(mirror && this.exactMarket)return 0;
     const ahead = this.source.archiveAhead?.() ?? null;
     return ahead !== null && ahead > 0 && (this.recordedSince <= 0 || ahead < this.recordedSince) ? ahead : this.recordedSince;
   }
@@ -819,6 +823,7 @@ export class Hub {
   chartTick: {id:string; at:number; received:number; minute:number; price:number} | null = null;
   // The embedded terminal never substitutes a different venue for a missing series.
   exactMarket=false;
+  visibleBars?: () => number;
   get currentTick() {
     const t = this.chartTick, s = this.store.state;
     return t && s.connected && t.id === s.marketId && t.minute === Math.floor(t.at / MINUTE) * MINUTE &&
@@ -871,7 +876,7 @@ export class Hub {
     }
   }
 
-  /** The last 500 candles of a market's timeframe, or another market's where it has none (`#standInSeries`, while `active`). */
+  /** Recent chart candles with a viewport buffer when a paged history provider is available. */
   async #readSeries(marketId: string, timeframe: string, active: () => boolean): Promise<SeriesRead> {
     const candles = await this.#candlesOf(marketId, timeframe);
     return candles.length ? { candles, instrument: marketId } : this.#standInSeries(marketId, timeframe, active);
@@ -881,7 +886,9 @@ export class Hub {
   async #candlesOf(id: string, timeframe: string): Promise<CandleRow[]> {
     const tf = TIMEFRAMES[timeframe] ?? 3_600_000, now = Date.now();
     // Some venues honour a requested future end by returning a provisional bar.
-    const read = await this.source.candles(id, timeframe, now - 500 * tf, this.exactMarket ? now : now + tf);
+    const count = mirror && this.exactMarket && /^binance:(BTC|ETH)USDT$/.test(id)
+      ? Math.ceil(Math.max(40, Math.min(500, this.visibleBars?.() || 103)) * 1.15) : 500;
+    const read = await this.source.candles(id, timeframe, now - count * tf, this.exactMarket ? now : now + tf);
     const candles=this.exactMarket?ownCandles(read,tf,now):read;
     if (candles.length) this.#readable.add(id);
     return candles;
@@ -1056,7 +1063,7 @@ export class Hub {
     // Within a candle the stream and the snapshot cannot be put in order (the last tick may be older or newer than the moment the snapshot was taken), and the next tick settles it:
     // the live candle goes on top only where nothing in the snapshot can be later than it, a candle the snapshot does not have yet.
     this.#show(key, candles, seriesInstrument, timeframe, again);
-    this.#schedulePrefetch();
+    if (candles.length) this.#schedulePrefetch();
     // Open interest follows on its own: the page frames the candles the moment they are shown, not once the open interest's history (pages
     // of it from several venues) has come too.
     void this.loadOi().catch(() => undefined);
@@ -1064,6 +1071,8 @@ export class Hub {
 
   /** Read the other timeframes ahead, a moment after a series is shown (a timer of its own that never holds a test's process open). */
   #schedulePrefetch(): void {
+    if (mirror && this.exactMarket) return;
+    if (this.exactMarket && typeof matchMedia === 'function' && matchMedia('(max-width: 800px), (pointer: coarse)').matches) return;
     if (this.#prefetchTimer !== null) clearTimeout(this.#prefetchTimer);
     const timer = setTimeout(() => { this.#prefetchTimer = null; void this.#prefetch(); }, this.#prefetched ? PREFETCH_AFTER_MS : PREFETCH_FIRST_MS);
     (timer as { unref?: () => void }).unref?.();
@@ -1536,13 +1545,18 @@ export class Hub {
     if (this.#printsLoading || !(view.t1 > view.t0) || this.#opening() || this.mapFirst()) return;
     const have = this.#printsWindow;
     const narrower = have !== null && have.cut && view.t1 - view.t0 < (have.t1 - have.t0) / 4;
-    if (have && have.min === minUsd && have.t0 <= view.t0 && (have.live || have.t1 >= Math.min(view.t1, Date.now())) && !narrower) return;
-    const span = view.t1 - view.t0, from = Math.floor(view.t0 - span * 0.5), to = Math.ceil(Math.min(view.t1 + span * 0.1, Date.now() + MINUTE)), live = to >= Date.now();
+    const inPrice = !have?.price || (view.p0 >= have.price[0] && view.p1 <= have.price[1]);
+    if (have && inPrice && have.min === minUsd && have.t0 <= view.t0 && (have.live || have.t1 >= Math.min(view.t1, Date.now())) && !narrower) return;
+    const span = view.t1 - view.t0, from = Math.floor(view.t0 - span * (mirror ? 0.15 : 0.5)), to = Math.ceil(Math.min(view.t1 + span * 0.1, Date.now() + MINUTE)), live = to >= Date.now();
     this.#printsLoading = true;
     const connection = this.#connection;
     // An answer may add its prints whenever it comes, but it covers the window only for the connection it was asked on: one asked before the stream broke says nothing about the time the stream was down.
     // The book keeps a live window open-ended, so the orders the stream adds after it are kept like the window's own.
-    this.source.prints(from, to, minUsd).then(rows => { this.prints.add(rows, { from, to: live ? Infinity : to }); if (connection === this.#connection) this.#printsWindow = { t0: from, t1: to, min: minUsd, cut: rows.length >= PRINTS_PER_ANSWER, live }; this.onPrintsChanged(); }, () => { /* the next frame retries */ }).finally(() => { this.#printsLoading = false; });
+    // Keep extra price bands for small pans. The renderer still ranks across all live and recorded venues.
+    const step = 2 ** Math.floor(Math.log2((view.p1 - view.p0) / 3));
+    const price: [number, number] | undefined = mirror && step > 0 && Number.isFinite(step)
+      ? [(Math.floor(view.p0 / step) - 1) * step, (Math.ceil(view.p1 / step) + 1) * step] : undefined;
+    this.source.prints(from, to, minUsd, price).then(rows => { this.prints.add(rows, { from, to: live ? Infinity : to }); if (connection === this.#connection) this.#printsWindow = { price, t0: from, t1: to, min: minUsd, cut: rows.length >= PRINTS_PER_ANSWER, live }; this.onPrintsChanged(); }, () => { /* the next frame retries */ }).finally(() => { this.#printsLoading = false; });
   }
 
   /**
@@ -1654,7 +1668,7 @@ export class Hub {
     // asks from there.
     const kept = Math.floor((now - ABSORPTION_RETENTION_MS) / MIN) * MIN, t0 = Math.max(view.t0, kept);
     if (!(view.t1 > t0)) return;
-    const span = view.t1 - view.t0, from = Math.max(kept, Math.floor((t0 - span * 0.25) / MIN) * MIN);
+    const span = view.t1 - view.t0, from = Math.max(kept, Math.floor((t0 - span * (mirror ? 0.15 : 0.25)) / MIN) * MIN);
     // How far back the view needs groups, told as the map draws: claimed groups before it are what a full book lets go first.
     this.absorption.needFrom(from);
     if (this.#absorptionLoading) return;
@@ -1678,7 +1692,7 @@ export class Hub {
     const since = held && held.minutesFrom <= need && askIds.every(id => held.ids.has(id)) ? Math.max(need, now - 3 * MIN) : need;
     const connection = this.#connection;
     this.#absorptionLoading = true;
-    this.source.absorption(askIds, mins, askFrom, to, ABSORPTION_PER_INSTRUMENT, since).then(
+    this.source.absorption(askIds, mins, askFrom, to, ABSORPTION_PER_INSTRUMENT, since, true).then(
       answer => {
         // The answer covers its window for the connection it was asked on (one that reached the live edge is kept current by the stream), and
         // the book takes what it claims with its groups: a whole window in place of the one it claimed, some instruments into the one it claims.
@@ -1713,7 +1727,7 @@ export class Hub {
     if (!ask.length) return;
     const connection = this.#connection;
     this.#absorptionLoading = true;
-    this.source.absorption(ask, ask.map(() => Number.MAX_SAFE_INTEGER), now - MINUTE, now, 1, since).then(
+    this.source.absorption(ask, ask.map(() => Number.MAX_SAFE_INTEGER), now - MINUTE, now, 1, since, true).then(
       answer => {
         // No cover: the answer claims no groups.
         this.absorption.load(answer);
@@ -1860,7 +1874,7 @@ export class Hub {
       const to = Date.now() + MINUTE;
       for (let i = 0; i < need.length; i += 40) {
         const part = need.slice(i, i + 40);
-        try { this.flow.load(await this.source.flow(part, from, to), part, from); } catch { this.flow.fail(part); }
+        try { this.flow.load(await this.source.flow(part, from, to, true), part, from); } catch { this.flow.fail(part); }
       }
       this.onFlowChanged();
     } finally { this.#flowLoading = false; }
@@ -2145,6 +2159,7 @@ export class Hub {
 
   /** New minutes may have been recorded: the next `loadColumns` asks again for the windows that could have changed. */
   invalidateColumns(): void { this.#columnsStale = true; }
+  refreshDepth(): void { this.#columns.expireWhole(); this.invalidateColumns(); this.onColumns(); }
 
   /**
    * Ask the worker for a grid covering `bounds`, in coins with `coins` (app/units.ts), coloured by `scale` (Classic without). Returns false

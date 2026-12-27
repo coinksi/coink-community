@@ -1,5 +1,11 @@
 # CoinK Community
 
+## 1.10.5 · 2026-12-26
+
+- Fixed cancellation and pagination of shared candle requests. Prefer exchange history before using an optional fallback.
+- Aligned research and alert windows to completed seconds and added rolling order-size analysis.
+- Added a same-origin integration point for chart controls. Standalone charts keep their local alerts menu.
+
 ## 1.10.4 · 2026-12-25
 
 - Choose Quick (12 steps, 40 tool calls), Standard (24, 80), or Deep (60, 200) for local research. Continue saved conversations with your configured model and consult annual World Bank indicators.

@@ -96,6 +96,7 @@ export class KeyLevelHistory {
   settled = 0;
   /** Whether the bars carry their taker buys where the venue reports them (the volume profile's, for its split). */
   withBuy = false;
+  alignDay = true;
   state: 'idle' | 'loading' | 'ready' | 'unavailable' = 'idle';
 
   /**
@@ -151,7 +152,7 @@ export class KeyLevelHistory {
     const now = this.now();
     if (this.#pending || now < this.#retryAt) return;
     // From the day's start, never from before what the history keeps (bars read there would be let go at once, and asked for again).
-    const want = Math.max(Math.floor(from / DAY) * DAY, this.#keptFrom());
+    const want = Math.max(this.alignDay ? Math.floor(from / DAY) * DAY : from, this.#keptFrom());
     let a: number, b: number, forward = false;
     const first = !this.#bars.length;
     if (first) { a = want; b = now; forward = true; }
