@@ -210,8 +210,8 @@ export function AgentAnswer({
                         </button>
                       )}
                       <details>
-                        <summary>{zh ? '诊断 · 原始资料' : 'Diagnostics · raw data'}</summary>
-                        <pre>{item.data}</pre>
+                        <summary>{!item.archive && item.data.startsWith('节选 / Excerpt') ? (zh ? '资料节选 · 无法完整复算' : 'Excerpt · incomplete evidence') : (zh ? '诊断 · 原始资料' : 'Diagnostics · raw data')}</summary>
+                        <pre>{item.archive ?? item.data}</pre>
                       </details>
                     </details>
                   ))}

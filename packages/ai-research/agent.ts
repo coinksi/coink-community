@@ -50,7 +50,7 @@ export type Investigation={
  reviewGraph?:ReviewGraph;
  runtime?:import('../contracts/edition.ts').ResearchRuntime;
  delegated?:{purchasable:(study:MarketStudy)=>Promise<string[]>;client:(record:AgentRecord,correction:boolean)=>ReturnType<typeof agentClient>;lastCall:()=>boolean;limits:ReturnType<typeof studyLimits>};
- localReview?:boolean;resume?:{answer:string;evidence:string[];at:number};checkpoint?:(items:string[])=>void;directory?:()=>{source:string;id:string;title:string;fields:string[];required:string[];access?:string}[];querySource?:(id:string,params:Record<string,string>,stop:AbortSignal)=>Promise<unknown>;stepLimit?:number;input:AgentInput;question:string;session:Session;runId:string;settings:Settings;signal:AbortSignal;guard:()=>void;wire:Pick<WireService,'around'|'detail'>;send:(d:StudyDelta)=>void;progress:(s:string,tools?:{label:string;source:string;ms:number;state:string}[])=>void;
+ localReview?:boolean;resume?:{answer:string;evidence:string[];at:number};checkpoint?:(items:string[])=>void;directory?:()=>{source:string;id:string;title:string;fields:string[];required:string[];access?:string;capability?:string}[];querySource?:(id:string,params:Record<string,string>,stop:AbortSignal)=>Promise<unknown>;stepLimit?:number;input:AgentInput;question:string;session:Session;runId:string;settings:Settings;signal:AbortSignal;guard:()=>void;wire:Pick<WireService,'around'|'detail'>;send:(d:StudyDelta)=>void;progress:(s:string,tools?:{label:string;source:string;ms:number;state:string}[])=>void;
  paid?:()=>StudySources['paid']|Promise<StudySources['paid']>;authorizeChart:(source:Analysis)=>void;
  freeze:(range:StudyWindow|undefined,stop:AbortSignal)=>Promise<Frozen|undefined>;sources:(s:InspectionScope)=>StudySources};
 function preview(value:unknown){
@@ -226,6 +226,31 @@ export async function investigate(p:Investigation){
    const market=q.market??(metric==='bands'?levelsMarket:data.market.id);
    const info=data.venues.find(v=>v.market.id===market)?.market;
    const scope=live?flowScope(data,market):undefined;
+   // Never add potentially overlapping samples. The authorized window is an
+   // alternative estimate, and cannot upgrade the local evidence to full.
+   let alternate:unknown;
+   if(metric==='pace' && info && range && !scope?.full && !a.freeOnly && !pinned && !a.receipt && !p.resume && p.querySource){
+     const source=p.directory?.().find(item=>item.capability==='flow-window' && item.access==='authorized');
+     if(source){
+       try {
+         const sample=await p.querySource(source.id,{coin:info.base,market,from:String(range.from),before:String(range.to)},c.signal);
+         const valid=z.object({market:z.literal(market),coin:z.literal(info.base),kind:z.literal(info.kind),
+           from:z.literal(range.from),before:z.literal(range.to),unit:z.literal('USD'),
+           coverage:z.enum(['missing','full','partial']),buy:z.number().nonnegative().optional(),sell:z.number().nonnegative().optional(),
+           net:z.number().optional(),firstBar:z.number().nullable(),actualFrom:z.number().optional(),actualTo:z.number().optional(),
+           gapCount:z.number().optional(),gaps:z.array(z.unknown()).max(32).optional()}).parse(sample);
+         if(valid.coverage!=='missing' && (valid.actualFrom==null||valid.actualTo==null||
+           valid.actualFrom<range.from||valid.actualTo>range.to||valid.actualFrom>=valid.actualTo||
+           valid.net==null||valid.buy==null||valid.sell==null||Math.abs(valid.buy-valid.sell-valid.net)>0.01))throw Error('Invalid observation');
+         if(valid.coverage==='full' && (valid.actualFrom!==range.from||valid.actualTo!==range.to||valid.gapCount!==0))throw Error('Incomplete');
+         alternate={source:source.source,...valid,rule:'Use as an independent series. Never add to overlapping samples.'};
+         if(valid.coverage!=='missing'){record.external=true;delete record.publicSummary;}
+       } catch {
+         c.signal.throwIfAborted();
+         alternate={source:source.source,coverage:'unavailable'};
+       }
+     }
+   }
    const gaps=[...Array.isArray(result.gaps)?result.gaps:[],...Array.isArray(trades?.gaps)?trades.gaps:[]];
    const next=Math.min(typeof result.next==='number'?result.next:Infinity,typeof trades?.next==='number'?trades.next:Infinity);
    const incomplete=Number.isFinite(next)||gaps.length||facts.some(f=>f.coverage!=='full')||scope?.full===false;
@@ -243,7 +268,7 @@ export async function investigate(p:Investigation){
      metric==='funding'?'Settled percent per original period and normalized per 8h':
      metric==='sizes'?'Reconstructed orders, USD thresholds; amount does not identify participant or position':
      metric==='oi'?'Open interest in base units':undefined;
-   return {market,instrument:info&&instrument(info),basis,scope,common,
+   return {market,instrument:info&&instrument(info),basis,scope,common,alternate,
      window:range??(q.from&&q.to?{from:q.from,to:q.to}:a.range),observed:s.observed,
      coverage,gaps,next:Number.isFinite(next)?next:undefined,values:facts};
  });
@@ -269,7 +294,9 @@ export async function investigate(p:Investigation){
    if(!untrusted.length)return refuse('No report published by cutoff');
    return {key:q.key,untrusted,stale:result.stale,retrievedAt:Date.now()};
  });
- const history=usable.flatMap<{id:string;at:number;answer:string;evidence:unknown[];notes:AgentRecord['notes']}>(m=>m.agent?[{id:m.agent.requestId,at:m.agent.cutoff??m.agent.at,answer:m.content,evidence:m.agent.evidence,notes:m.agent.notes}]:m.study?[{id:m.study.requestId,at:m.study.observed,answer:m.content,evidence:m.study.facts.slice(0,40),notes:[]}]:[]);
+ const reliability=(m:AgentRecord)=>({status:m.stopReason==='length'?'partial':m.status,
+   stopReason:m.stopReason,verification:m.verification??'none',limitations:m.warnings?.slice(0,6)??[]});
+ const history=usable.flatMap<{id:string;at:number;quality?:ReturnType<typeof reliability>;answer:string;evidence:unknown[];notes:AgentRecord['notes']}>(m=>m.agent?[{id:m.agent.requestId,at:m.agent.cutoff??m.agent.at,quality:reliability(m.agent),answer:m.content,evidence:m.agent.evidence,notes:m.agent.notes}]:m.study?[{id:m.study.requestId,at:m.study.observed,answer:m.content,evidence:m.study.facts.slice(0,40),notes:[]}]:[]);
  // Historical ids are local to their original turn. Expose the old values
  // as a single new evidence record, not as current citation candidates.
  const historicalText=(v:string)=>v.replace(/\[e\d+\]/g,'').trim();
@@ -279,7 +306,7 @@ export async function investigate(p:Investigation){
    const r=history.find(r=>r.id===id)??refuse('Unknown record in this session');
    return {...r,referenceScope:pastOnly,answer:historicalText(r.answer),evidence:r.evidence.map(value=>{
      if(!value||typeof value!=='object')return value;
-     const {id:priorId,inputs:priorInputs,...snapshot}=value as Record<string,unknown>;return snapshot;
+     const {id:priorId,inputs:priorInputs,archive:unused,...snapshot}=value as Record<string,unknown>;return snapshot;
    })};
  };
  add('list_research','Current session index; earlier evidence is historical',{},()=>({items:history.slice(-40).map(r=>({id:r.id,at:r.at,summary:historicalText(r.answer).slice(0,180)}))}));
@@ -395,8 +422,9 @@ export async function investigate(p:Investigation){
    const recent=i+start>=turns.length-2;
    const meta=m.agent,stamp=meta?.cutoff??meta?.at??m.study?.observed;
    const text=meta?.external?'[Restricted response. Ask the user before retrieving licensed data.]':historicalText(m.content);
+   const quality=meta&&!meta.external?reliability(meta):undefined;
    const [q,a]=size<16000?[180,360]:recent?[1800,4500]:size<64000?[240,640]:[360,1200];
-   return [{role:'user',text:excerpt(prev.content,q)},{role:'assistant',parts:[{type:'text',text:JSON.stringify({market:meta?.market??m.study?.market.id,at:stamp,record:meta?.requestId??m.study?.requestId,answer:excerpt(text,a)})}]}];
+   return [{role:'user',text:excerpt(prev.content,q)},{role:'assistant',parts:[{type:'text',text:JSON.stringify({quality,market:meta?.market??m.study?.market.id,at:stamp,record:meta?.requestId??m.study?.requestId,answer:excerpt(text,a)})}]}];
  });
  const origin=(tool:AgentRecord['tools'][number])=>{if(tool.source)return tool.source;if(tool.name==='get_evm_blocks')return tool.source??'EVM';if(tool.name==='get_bitcoin_blocks')return tool.source??'Bitcoin';if(tool.name==='get_macro')return 'World Bank WDI';if(tool.name==='query_data_source'){try{return finance172.find(r=>r.id===JSON.parse(tool.params??'{}').id)?.source||'API'}catch{return 'API'}}if(['get_news','get_article'].includes(tool.name))return 'Market wire';if(tool.name.includes('research'))return 'Session';if(tool.name.startsWith('compute')||tool.name==='calculate')return 'CoinK';return a.market};
  const timeline=()=>record.tools.map(t=>({params:t.params,result:t.result,at:t.at,reused:t.reused,label:toolLabel(t.name,a.language==='zh',t.params,a.zone),source:origin(t),ms:t.ms,state:t.state.split(' · ')[0]}));
@@ -496,9 +524,19 @@ export async function investigate(p:Investigation){
    record.stopReason='length';
    record.warnings.push(a.language==='zh'?'回答被截断，部分内容尚未生成。请在本对话中继续追问。':'Answer truncated. Continue in this conversation for the missing part.');
  }
+ let archiveRemaining=192*1024;
  for(const ev of evidence.of(runId)){
    const payload=ev.payload as {from?:number;to?:number;market?:string;tf?:string};const focus=payload?.from&&payload.to&&payload.market===a.market?{market:a.market,interval:payload.tf??a.tf,from:payload.from,to:payload.to}:undefined;
-   record.evidence.push({id:ev.id,name:ev.tool,source:ev.provenance.source,data:preview(ev.payload??ev.preview),at:received.get(payload)??at,inputs:ev.inputs,focus});
+   const value=ev.payload??ev.preview;
+   const data=preview(value);
+   const excerpt=data.startsWith('节选 / Excerpt');
+   let archive:string|undefined;
+   if(excerpt && !record.external && /^get_(candles|trades|order_flow|size_flow|funding|liquidations|open_interest)$/.test(ev.tool)){
+     const serialized=JSON.stringify(value);
+     const bytes=Buffer.byteLength(serialized);
+     if(bytes<=archiveRemaining){archive=serialized;archiveRemaining-=bytes;}
+   }
+   record.evidence.push({id:ev.id,name:ev.tool,source:ev.provenance.source,archive,data,at:received.get(payload)??at,inputs:ev.inputs,focus});
  }
  let answer=outcome.answer.trim();
  if(!answer){

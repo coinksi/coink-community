@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {BinanceLiquidations} from '../../third-party/liquidity-mapper-fast/src/shared/venues.ts';
 import {bucketFlow} from '../../shared/study-window.ts';
-import {candleWindow,commonWindow,flowScope,reviewClaims} from '../../packages/ai-research/financial-review.ts';
+import {candleWindow,commonWindow,flowScope,qualityOf,reviewClaims} from '../../packages/ai-research/financial-review.ts';
 import type {StudyData} from '../../shared/market-study.ts';
 
 test('only confirmed liquidation quantity and average execution price count',()=>{
@@ -39,6 +39,8 @@ test('check interior and terminal gaps, allow an unclosed final candle',()=>{
 });
 
 test('an existing reference cannot certify another instrument, an invented high, or a missing source',()=>{
+  assert.equal(qualityOf({coverage:'partial sample: sources unavailable',untrusted:[]}),'missing');
+  assert.equal(qualityOf({coverage:'partial sample: sources unavailable',untrusted:[{}]}),'partial');
   const quote=()=>({tool:'get_candles',payload:{instrument:{kind:'perpetual'},candles:[[1000,10,11,9,10,1]]}});
   assert.deepEqual(reviewClaims('永续最高价 11 USDT [e1]',quote),[]);
   assert.ok(reviewClaims('现货最高价 11 USDT [e1]',quote).length);

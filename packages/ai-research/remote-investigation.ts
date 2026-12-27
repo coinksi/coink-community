@@ -57,7 +57,9 @@ function scopedSession(p:Investigation):Session {
     if (!analysis && !m.agent && !m.study) continue;
     const previous=messages[i-1];
     if (previous?.role==='user') history.push({id:previous.id,role:'user',content:previous.content,createdAt:previous.createdAt});
-    history.push({id:m.id,role:'assistant',content:m.content,createdAt:m.createdAt,agent:m.agent,study:m.study,analysis});
+    // Historical previews suffice for the turn. Keep the full audit copy in the user's history.
+    const agent=m.agent && {...m.agent,evidence:m.agent.evidence.map(({archive,...summary})=>summary)};
+    history.push({id:m.id,role:'assistant',content:m.content,createdAt:m.createdAt,agent,study:m.study,analysis});
   }
   return {id,symbol,interval,method,createdAt,updatedAt,title:'',messages:history};
 }

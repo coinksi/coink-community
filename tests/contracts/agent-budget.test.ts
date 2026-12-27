@@ -66,6 +66,11 @@ test('native tools switch groups without widening free access',async t=>{
   await study([tool('select_tools',{group:'sources'}),'plain'],free,128000,0,false,true);
   assert.ok(free.every(body=>!names(body).includes('request_paid_data')));
 });
+test('empty news and rejected parameters remain visible and cannot certify market amounts',async()=>{
+  const {agent}=await study([tool('select_tools',{group:'trades'}),tool('get_order_flow',{take:60}),'主动买入 500 万美元'],[]);
+  assert.equal(agent.tools[1].state,'invalid_arguments');
+  assert.equal(agent.status,'partial');
+});
 test('context rejection retries a smaller body once; irreducible prompt fails immediately',async t=>{
   for (const window of [8192,32768,128000]) {
   const bodies:any[]=[];
