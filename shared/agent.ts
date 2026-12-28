@@ -15,6 +15,7 @@ export const agentChallenge=z.object({id:z.string().uuid(),request:z.string().uu
 export type AgentChallenge=z.infer<typeof agentChallenge>;
 export const agentRecord=z.object({version:z.literal(4),requestId:z.string().uuid(),sessionId:z.string().uuid(),symbol:z.string(),interval:z.string(),model:z.string(),at:time,external:z.boolean().optional(),market:z.string().optional(),cutoff:time.optional(),reuse:z.string().uuid().optional(),
  verification:z.enum(['none','quote-matched','unverified']).optional(),
+ replyPanel:z.string().max(6000).optional(),
  cachedInput:z.number().int().nonnegative().optional(),
  transport:z.enum(['direct','relay','mixed']).optional(),
  review:z.object({sources:z.number(),excerpts:z.number(),status:z.enum(['accepted','incomplete'])}).optional(),

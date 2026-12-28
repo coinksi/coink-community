@@ -1,6 +1,7 @@
 import { createPortal } from 'react-dom';
 import { useLayoutEffect, useState } from 'react';
 import { ResearchChart } from '../../src/ui/terminal/ResearchChart';
+import { ReplyPanel } from './ReplyPanel';
 import { Check, CircleAlert } from 'lucide-react';
 import { formatMarketTime, marketTimeZoneLabel } from '../../shared/market-time';
 import { toolLabel } from '../../shared/tool-labels';
@@ -132,6 +133,7 @@ export function AgentAnswer({
           {content}
         </Markdown>
       </div>
+      {a.replyPanel && <ReplyPanel key={a.requestId} raw={a.replyPanel} zh={zh} />}
       <ResearchChart agent={a} reveal={reveal} locate={locate} />
       {a.notes.map((n, i) => (
         <small key={i}>

@@ -40,6 +40,24 @@ async function study(replies:unknown[],bodies:any[],window=128000,count=0,offici
   } as unknown as Parameters<typeof investigate>[0])}finally{globalThis.fetch=saved}
 }
 const names=(body:any)=>body.tools.map((t:any)=>t.function.name);
+test('agent keeps local simulation data separate from the streamed and saved prose', async()=>{
+  const panel=JSON.stringify({
+    title:'Cost comparison',basis:'Hypothetical units × rate',
+    inputs:[['units','Units',0,100,1,3]],cases:[['A',{rate:2}],['B',{rate:4}]],
+    metrics:[['Cost',['*','units','rate'],'credits',10]],
+  });
+  const prose='At three units the total is 6 credits for A and 12 credits for B.';
+  const bodies:unknown[]=[];
+  const deltas:{text:string}[]=[];
+  const result=await study([prose+'\n\n```coink-panel\n'+panel+'\n```'],bodies,128000,0,false,true,{
+    send:(d:{text:string})=>deltas.push(d),
+  });
+  assert.match(JSON.stringify(bodies[0]),/coink-panel/);
+  assert.equal(bodies.length,1);
+  assert.equal(result.agent.replyPanel,panel);
+  assert.equal(result.content,prose);
+  assert.equal(deltas.map(d=>d.text).join('').trim(),prose);
+});
 test('a length stop leaves a partial answer; supplier errors never become a normal completion',async()=>{
   const result=(finish_reason:string)=>Response.json({choices:[{finish_reason,message:{content:'unfinished ='}}]});
   const partial=await study([result('length')],[]);
