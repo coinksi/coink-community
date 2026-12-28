@@ -87,7 +87,7 @@ let columnsEarly = false;
  * The engine starts at once, on the venues' sockets alone, so the book, the price, the trades and the flow move within a second of the
  * page opening; the recordings and the recorded history are read meanwhile and handed to it when they are in (`Engine.attach`).
  */
-async function init(selected: string[] | null, known: string[] | null, persist: boolean, coin: Coin, tier: number, database: string, lock: string, history: string, historyHours: number, memory: MemoryClass): Promise<void> {
+async function init(selected: string[] | null, known: string[] | null, persist: boolean, coin: Coin, tier: number, database: string, lock: string, history: string, historyHours: number, memory: MemoryClass, preferredInstrument?: string): Promise<void> {
   const keeps = persist && typeof indexedDB !== 'undefined';
   publicFlow = history && historyHours > 0 ? new PublicFlowArchive(history) : undefined;
   const venues = [...browserVenues(coin), ...additionalMarkets(coin)];
@@ -108,7 +108,7 @@ async function init(selected: string[] | null, known: string[] | null, persist: 
   next.onAbsorption = found => post({ type: 'absorption', groups: found.groups, minutes: found.minutes });
   next.onStatus = venues => post({ type: 'status', venues });
   next.onRecovered = (id, from, to) => post({ type: 'recovered', id, from, to });
-  next.select(restoreSelection(selected, known, venues) ?? venues.filter(v => v.recommended).map(v => v.id));
+  next.select(restoreSelection(selected, known, venues) ?? venues.filter(v => v.recommended).map(v => v.id), preferredInstrument);
   const markets=next.bootstrap().markets;
   compare=new MarketComparison(markets,markets.map(m=>m.instrumentId));
   next.start();
@@ -248,7 +248,7 @@ scope.onmessage = event => {
     return;
   }
   if (message.type === 'visible') { setPageShown(message.shown); return; }
-  if (message.type === 'init') { init(message.selected, message.known, message.persist, message.coin, message.tier, message.database, message.lock, message.history, message.historyHours, message.memory).catch(error => post({ type: 'failed', error: error instanceof Error ? error.message : String(error) })); return; }
+  if (message.type === 'init') { init(message.selected, message.known, message.persist, message.coin, message.tier, message.database, message.lock, message.history, message.historyHours, message.memory, message.preferredInstrument).catch(error => post({ type: 'failed', error: error instanceof Error ? error.message : String(error) })); return; }
   if (!engine) { if (message.type === 'rpc') post({ type: 'rpc', id: message.id, error: 'the engine has not started' }); return; }
   if (message.type === 'select') {engine.select(message.selected);compare?.select(engine.bootstrap().markets);}
   else if (message.type === 'flush') { engine.flush(); void recordings?.flush(); }

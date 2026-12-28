@@ -8,7 +8,7 @@ import { t } from './i18n.ts';
  * Only the page's own start reloads itself for that (`reload`: nothing is held yet; once, and if that does not help it says so instead of
  * looping). A page that is running never does: a reload throws away what the tab holds only in memory, and a tab open before a deploy lost
  * its whole chart to a Shift+S that asked for the screenshot tool (2026-10-12). It says the page was updated, and the person reloads when
- * they choose. The screenshot tool is fetched soon after the page starts (`preload`), so a deploy cannot take it away.
+ * they choose.
  */
 const KEY = 'hlm-stale-reload', COOLDOWN_MS = 30_000;
 
@@ -43,6 +43,3 @@ export function lazy<T>(load: () => Promise<T>, { reload = false }: { reload?: b
     return null;
   });
 }
-
-/** Fetch a part now, quietly, so it is held by the page before a later deploy could take it away (a failure is said when it is used). */
-export function preload(load: () => Promise<unknown>): void { void load().catch(() => {}); }

@@ -22,6 +22,9 @@ import { OI_FINE_TAIL_MS, fineKept, fineKey, fineSpanMs, fineTargets, fineWant }
 import { oiMarketIds } from './market-choice.ts';
 import { currentTrade } from '../../../../shared/terminal-feed.ts';
 import { ownCandles, validCandle } from './browser/venue-health.ts';
+import { readPreview, savePreview } from './candle-preview.ts';
+import { milestone } from './startup-timing.ts';
+import { takeRaster } from './startup-workers.ts';
 import { nextBookGone } from './cvd/ids.ts';
 import { bookIds } from './book-markets.ts';
 import { t } from './i18n.ts';
@@ -325,7 +328,7 @@ export class Hub {
   /** The context shown from `#seriesKept` and grown by the stream since, until a read of it answers (`rebaseLive`). */
   #fromKept: string | null = null;
   /** The series read as the page starts, before the source has said anything (`start`): every load of its context takes it until one has its answer. */
-  #warm: { key: string; read: Promise<SeriesRead> } | null = null;
+  #warm: { key: string; read: Promise<SeriesRead>; started: number } | null = null;
   /**
    * Every market order the live stream sent since the page opened, for the trade dust (memory only, never stored; empty while it is off).
    * Its ring is made when the dust is first switched on.
@@ -688,7 +691,8 @@ export class Hub {
       if (!source.priceHistory) return Promise.reject(new Error('Price history is unavailable'));
       return source.priceHistory(id, tf, from, to, signal);
     });
-    this.worker = new Worker(new URL('./worker/raster.worker.ts', import.meta.url), { type: 'module' });
+    const raster = takeRaster();
+    this.worker = raster.worker;
     this.ltLane = new LtLane(source.ltLane?.bind(source), (stepMs, half, instruments) => {
       // The arrays are the lane's own copies, handed over rather than copied again.
       const buffers: ArrayBuffer[] = [];
@@ -697,6 +701,7 @@ export class Hub {
       void half;
     }, () => Date.now() - this.#sourceSkew, () => this.onLtLane());
     this.#ready = new Promise(resolve => {
+      if (raster.ready) resolve();
       this.worker.onmessage = (event: MessageEvent<WorkerOut>) => {
         const message = event.data;
         if (message.type === 'ready') resolve();
@@ -731,9 +736,10 @@ export class Hub {
   async start(likely = ''): Promise<void> {
     const expected = this.store.state.marketId || likely, timeframe = this.store.state.timeframe;
     if (expected) {
+      const started = Date.now();
       const read = this.#candlesOf(expected, timeframe).then((candles): SeriesRead => ({ candles, instrument: expected }));
       read.catch(() => undefined);
-      this.#warm = { key: `${expected}|${timeframe}`, read };
+      this.#warm = { key: `${expected}|${timeframe}`, read, started };
     }
     const boot = await this.source.bootstrap(expected ? { prefer: expected } : undefined);
     if (Number.isFinite(boot.now) && boot.now > 0) this.#sourceSkew = Date.now() - boot.now;
@@ -823,6 +829,7 @@ export class Hub {
   chartTick: {id:string; at:number; received:number; minute:number; price:number} | null = null;
   // The embedded terminal never substitutes a different venue for a missing series.
   exactMarket=false;
+  previewUntil = 0;
   visibleBars?: () => number;
   get currentTick() {
     const t = this.chartTick, s = this.store.state;
@@ -833,6 +840,7 @@ export class Hub {
     const s = this.store.state;
     if (!this.exactMarket || s.replay) return;
     const t = this.currentTick;
+    if (t) milestone('quote');
     if (t && (t.received !== s.mark.asOf || t.price !== s.mark.price)) this.store.set({mark:{price:t.price,asOf:t.received}});
     else if (!t && s.mark.price) this.store.set({mark:{price:0,asOf:0}});
   }
@@ -847,6 +855,7 @@ export class Hub {
     this.chartTick = selected && validCandle(selected) ? {id:state.marketId, at:tick.tradeAt?.[state.marketId]??0, received:tick.receivedAt?.[state.marketId]??0, minute:selected[0], price:selected[4]} : null;
     const current = this.currentTick;
     if(this.exactMarket){
+      if (current && !state.replay) milestone('quote');
       if(current)patch.mark={price:current.price,asOf:current.received};
       else if(state.mark.price)patch.mark={price:0,asOf:0};
     } else if (own !== undefined) patch.mark = { price: own, asOf: tick.asOf };
@@ -997,12 +1006,14 @@ export class Hub {
     const key = `${marketId}|${timeframe}`;
     if (!marketId) return;
     const sameSeries = this.#series === key;
+    if (!sameSeries) this.previewUntil = 0;
     if(this.exactMarket&&this.chartTick?.id!==marketId){
       this.chartTick=null;
       if(this.store.state.mark.price)this.store.set({mark:{price:0,asOf:0}});
     }
     this.#series = key;
     const generation = ++this.#seriesGen;
+    const requestedAt = this.#warm?.key === key ? this.#warm.started : Date.now();
     // Open interest that is still on its way for the context just left must not land in this one. A reload of the same series (the one each
     // minute) keeps what was read whole of it, so the 20-second refresh goes on reading only the last bars (Sol review, 2026-10-30: it read
     // every market's whole window again each minute).
@@ -1012,7 +1023,15 @@ export class Hub {
     // wider than three; a page hidden for a while keeps a series of long ago), and without the live candle set past such a hole.
     const held = this.#loaded?.key !== key ? this.#seriesKept.get(key) : undefined, end = held?.candles[held.candles.length - 1]?.[0];
     const kept = held && end !== undefined && Math.floor(Date.now() / tf) * tf - end <= Math.max(3 * tf, KEPT_GAP_MS) ? held : undefined;
-    if (kept) { this.#liveTrack.current = null; this.#show(key, kept.candles, kept.instrument, timeframe, false, false); this.#fromKept = key; shown?.(); }
+    const preview = !kept && !this.#onScreen && !this.store.state.replay && this.exactMarket && this.source.kind === 'browser'
+      ? readPreview(key, tf, Date.now()) : undefined;
+    if (preview) {
+      this.previewUntil = preview.at(-1)![0] + tf;
+      this.#show(key, preview, marketId, timeframe, false, false);
+      shown?.();
+      milestone('preview');
+    }
+    else if (kept) { this.#liveTrack.current = null; this.#show(key, kept.candles, kept.instrument, timeframe, false, false); this.#fromKept = key; shown?.(); }
     else if (this.#onScreen && this.#onScreen !== key) {
       // Nothing kept of it: the last context's candles (or what the stream added to a screen cleared for one whose read never came) are not
       // drawn under this one's label and spacing while its read is out (the map draws the exchange's candles meanwhile, from its price history).
@@ -1053,7 +1072,22 @@ export class Hub {
     const again = this.#loaded?.key === key && this.#loaded.instrument === seriesInstrument;
     if (!again) this.#liveTrack.current = null;
     this.#keep(key, candles, seriesInstrument);
-    if (again && this.#fromKept === key) candles = rebaseLive(candles, this.store.state.candles, this.#liveTrack);
+    if (candles.length && this.exactMarket && this.source.kind === 'browser' && !this.store.state.replay &&
+        marketId === seriesInstrument && marketId === this.store.state.marketId && timeframe === this.store.state.timeframe) {
+      savePreview(key, candles, tf, requestedAt);
+    }
+    if (this.previewUntil) {
+      if (!candles.length) {
+        void this.loadOi().catch(() => undefined);
+        return;
+      }
+      // Reconcile only new live trades. Locally restored OHLC data must
+      // never override a correction in the authoritative response.
+      const live = this.store.state.candles.filter(row => row[0] >= this.previewUntil);
+      candles = rebaseLive(candles, live, this.#liveTrack);
+      this.previewUntil = 0;
+    }
+    else if (again && this.#fromKept === key) candles = rebaseLive(candles, this.store.state.candles, this.#liveTrack);
     else candles = keepGrowth(candles, again ? this.store.state.candles : [], this.#liveTrack.current, tf, Date.now());
     this.#fromKept = null;
     // Nothing for this market while no reference market was known yet (a quick start, an exchange blocked here): read again once one is.
@@ -1063,6 +1097,7 @@ export class Hub {
     // Within a candle the stream and the snapshot cannot be put in order (the last tick may be older or newer than the moment the snapshot was taken), and the next tick settles it:
     // the live candle goes on top only where nothing in the snapshot can be later than it, a candle the snapshot does not have yet.
     this.#show(key, candles, seriesInstrument, timeframe, again);
+    if (candles.length) milestone('history');
     if (candles.length) this.#schedulePrefetch();
     // Open interest follows on its own: the page frames the candles the moment they are shown, not once the open interest's history (pages
     // of it from several venues) has come too.

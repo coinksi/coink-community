@@ -2,6 +2,7 @@ import './coink-news-marker.css';
 import { isPhone } from './device.ts';
 import { phoneDefaults } from './phone-chart.ts';
 import { historyHint } from './coink-history-status.ts';
+import { timingSummary } from './startup-timing.ts';
 import {DrawingLayer} from './coink-drawings.ts';
 import {switchLanguage} from './i18n-load.ts';
 import { THEMES, THEME_OPTIONS, isLightTheme, type Theme } from '../../../order-flow-screener/lib/theme.ts';
@@ -142,7 +143,7 @@ export function connectTerminal(store:Store, heat:HeatPane, ladder:LadderPane, h
     const same=m && s.marketId===s.seriesInstrument && s.timeframe===s.candlesTimeframe;
     const fresh=!!tick;
     const step=TIMEFRAMES[s.timeframe];
-    const ready=same&&fresh&&step&&s.candles.at(-1)?.[0]===Math.floor(at/step)*step;
+    const ready=!hub.previewUntil&&same&&fresh&&step&&s.candles.at(-1)?.[0]===Math.floor(at/step)*step;
     const reference=document.getElementById('coink-reference');
     if(reference){
       const fallback=s.candles.length && s.seriesInstrument && s.seriesInstrument!==s.marketId;
@@ -155,6 +156,12 @@ export function connectTerminal(store:Store, heat:HeatPane, ladder:LadderPane, h
       if(gap&&!fallback&&!short){
         reference.textContent=language()==='zh'?'部分历史图层覆盖不全':'Partial layer history';
         reference.title=language()==='zh'?'缺少记录的时段留空，不能据此判断没有成交。':'Unrecorded intervals are unknown.';
+      }
+      if (same && hub.previewUntil && !s.replay) {
+        const zh = language() === 'zh';
+        reference.hidden = false;
+        reference.textContent = (zh ? '本地历史截至 ' : 'Cached history through ') + new Date(hub.previewUntil).toLocaleTimeString();
+        reference.title = historyHint(s.marketId, zh) || (zh ? '等待历史行情校对' : 'Awaiting historical data');
       }
     }
     const delay=document.getElementById('coink-delay');
@@ -171,6 +178,7 @@ export function connectTerminal(store:Store, heat:HeatPane, ladder:LadderPane, h
       delay.title=(fresh&&rtt!=null?(zh?'本所公开接口往返时间；':'Public API round trip. '):'')+(fresh&&tick?.received?`${zh?'成交时间差':'Trade time difference'} ${Math.round(ms)} ms · `:'')+(zh?'本机接收时间 − 成交时间，受时钟偏差影响':'Local arrival minus exchange time; affected by clock skew');
       if(!fresh&&lead!=null&&lead>0)delay.textContent=skew||`${zh?'成交时间领先':'Trade time ahead'} ${lead} ms`;
       if(skew)delay.title+=` · ${skew}`;
+      delay.title += ' · ' + (zh ? '图表启动 ' : 'Chart startup ') + timingSummary();
     }
     const rows=ready?s.candles.slice(-500).map(r=>r.slice(0,6) as number[]):[];
     // A chart is a single snapshot. Never repair the host copy with a different price.
