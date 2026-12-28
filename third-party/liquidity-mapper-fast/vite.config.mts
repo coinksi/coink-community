@@ -2,9 +2,8 @@ import { defineConfig, type HtmlTagDescriptor, type Plugin } from 'vite';
 import path from 'node:path';
 
 /**
- * The page's first script waits for its language and then imports the rest (`boot.ts`), and the rest starts the workers and the kernels:
- * each a round trip after the one before, some 0.4 s each from GitHub Pages (Research_Findings.md, 2026-11-07). Named in the HTML they are
- * fetched beside the first script: the rest and its styles at once, the workers and the kernels into the cache for when they are asked for.
+ * Fetch the main module and its styles while boot.ts starts the workers,
+ * loads the selected language and instantiates the kernels.
  */
 function preloadChain(): Plugin {
   return {
@@ -21,10 +20,8 @@ function preloadChain(): Plugin {
           for (const css of main.viteMetadata?.importedCss ?? []) tags.push({ tag: 'link', attrs: { rel: 'preload', as: 'style', crossorigin: true, href: `./${css}` }, injectTo: 'head' });
         }
         for (const f of files) {
-          // The kernels are fetched by their glue (`fetch`, so as a fetch, with the page's credentials); the workers are not something a
-          // preload can stand in for, but a prefetch leaves them in the cache (the site's files may be kept ten minutes).
+          // The kernels are fetched by their glue. The workers now start in boot.ts.
           if (/\.wasm$/.test(f.fileName)) tags.push({ tag: 'link', attrs: { rel: 'preload', as: 'fetch', type: 'application/wasm', crossorigin: true, href: `./${f.fileName}` }, injectTo: 'head' });
-          else if (/(^|\/)(feeds|raster)\.worker-[\w-]+\.js$/.test(f.fileName)) tags.push({ tag: 'link', attrs: { rel: 'prefetch', href: `./${f.fileName}` }, injectTo: 'head' });
         }
         return tags;
       },

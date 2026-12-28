@@ -51,7 +51,7 @@ export type FeedsIn =
    * in `database`, with `lock` held by the one tab that writes them; `history` is where the recorded history is read, `historyHours` how
    * many of its latest hours, `memory` the device's class, which bounds what it reads of them and of its own recordings (app/history-window.ts).
    */
-  | { type: 'init'; selected: string[] | null; known: string[] | null; persist: boolean; coin: Coin; tier: number; database: string; lock: string; history: string; historyHours: number; memory: MemoryClass }
+  | { type: 'init'; selected: string[] | null; known: string[] | null; persist: boolean; coin: Coin; tier: number; database: string; lock: string; history: string; historyHours: number; memory: MemoryClass; preferredInstrument?: string }
   | { type: 'select'; selected: string[] }
   /** The page is going away: write what has not been saved. */
   | { type: 'flush' }

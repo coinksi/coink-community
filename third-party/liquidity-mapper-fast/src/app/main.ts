@@ -28,7 +28,9 @@ import { anchorDate, clock, clockYear, setTimeZone, zoneName } from './format.ts
 import { setUnits } from './units.ts';
 import { installTips } from './tip.ts';
 import { installClassicSelects, installTouchSelects } from './touch-select.ts';
-import { lazy, preload } from './lazy.ts';
+import { lazy } from './lazy.ts';
+import { feedsWorker, stopStartupWorker } from './startup-workers.ts';
+import { milestone } from './startup-timing.ts';
 import { watchBuild } from './update-check.ts';
 import { ScreenWake } from './wake.ts';
 import { HeatPane, TIME_H, gutter, gutterAt, leftGutter } from './panes/heat-pane.ts';
@@ -165,17 +167,18 @@ function priceLook(state: Pick<AppState, 'marketId' | 'seriesInstrument' | 'cand
  * `?source=server` chooses explicitly (`?persist=0` keeps a browser-source session from saving recordings). The server records BTC only,
  * so a page on another coin reads the exchanges itself wherever it is served from.
  */
-async function chooseSource(params: URLSearchParams, choice: CoinChoice, phoneHistory: PhoneHistory): Promise<DataSource> {
+async function chooseSource(params: URLSearchParams, choice: CoinChoice, phoneHistory: PhoneHistory, preferredInstrument: string): Promise<DataSource> {
   const wanted = params.get('source');
   if (choice.coin.coin === 'BTC' && (wanted === 'server' || (wanted !== 'browser' && !fileHost() && await serverAnswers()))) return new ServerSource();
   // A phone in the hand reads a few hours of the recorded history, not the day, and a phone or a tablet no more of it, or of its own
   // recordings, than its memory holds (app/history-window.ts).
   const historyHoursToRead = historyHours(isHandheldPhone(), phoneHistory, savesData(), compactBar());
   const memory = memoryClass(isHandheldPhone(), isTablet());
-  return new BrowserSource(new Worker(new URL('./browser/feeds.worker.ts', import.meta.url), { type: 'module' }), { persist: params.get('persist') !== '0', coin: choice.coin, tier: choice.tier, historyHours: historyHoursToRead, memory });
+  return new BrowserSource(feedsWorker(), { persist: params.get('persist') !== '0', coin: choice.coin, tier: choice.tier, historyHours: historyHoursToRead, memory, preferredInstrument });
 }
 
 async function main(): Promise<void> {
+  milestone('main');
   // Under the tiers, the way back from Patreon's login first: its fragment taken out of the address before anything reads or rewrites it (the
   // coin's own address below), its claim traded for a key; what came of it is said in the Plus panel when the visitor opens it (patreon.ts).
   // A login of theirs that left Plus off says so in a line at the foot of the page too: nothing on the map would tell them.
@@ -203,9 +206,10 @@ async function main(): Promise<void> {
   installTips();
   installTouchSelects();
   installClassicSelects();
-  const kernels = await loadKernels();
   keepCoinRecordings();
-  const source = await chooseSource(params, choice, store.state.phoneHistory);
+  const preferred = store.state.marketId || instrumentIdFor('binance', choice.coin) || '';
+  const source = await chooseSource(params, choice, store.state.phoneHistory, preferred);
+  const kernels = await loadKernels();
   const hub = new Hub(store, source, { paced: true });
   // A membership's older history: the source answers from weeks back (archive/chart-history.ts).
   const older = hub.older = plusTiers() && choice.coin.coin === 'BTC' && dataBase('BTC') ? new ChartHistory(source, { base: dataBase('BTC'), pass: () => plusEnt() >= PLUS_ENT ? plus().pass() : null, gone: () => plusEnt() < PLUS_ENT && plus().state !== 'checking', phone: memoryClass(isHandheldPhone(), isTablet()) !== 'desktop' }) : null;
@@ -228,6 +232,7 @@ async function main(): Promise<void> {
   // The bar along the bottom (desktop only): connection, venues live, price age, recording, data source, language and theme.
   const statusbar = new StatusBar(source.kind);
   app.append(toolbar.root, main, dock.root, statusbar.root);
+  milestone('toolbar');
   toolbar.hostStatusControls(statusbar.controls, statusbar.notices, []);
   toolbar.setCollapsed(store.state.barCollapsed);
   source.venues.watch?.(entries => statusbar.setVenues(entries));
@@ -830,8 +835,6 @@ async function main(): Promise<void> {
   const fromAddress = (): void => { if (/^#guide/.test(location.hash)) void lazy(() => import('./guide/guide.ts')).then(m => m?.openFromAddress()); };
   fromAddress(); window.addEventListener('hashchange', fromAddress);
 
-  // The screenshot tool is fetched a few seconds in, so a deploy while the page is open cannot leave it asking for a file that is gone.
-  window.setTimeout(() => preload(() => import('./screenshot/editor.ts')), 5_000);
   // A tab goes on with the build it was opened with: when the site serves a newer one, the page says so, and only the person reloads
   // (update-check.ts, update-notice.ts).
   const update = watchBuild(meaning => toolbar.answerBuild(meaning));
@@ -1093,8 +1096,9 @@ async function main(): Promise<void> {
   // The page opens on the coin's Binance perpetual wherever it is read (`defaultMarket`): its series is asked for as the page starts. Giving
   // the store its market started the load of it (the subscription above): this waits for that one rather than reading the candles again.
   await hub.start(instrumentIdFor('binance', choice.coin) ?? '');
-  await hub.loadSeries();
-  heat.fit(); lower();
+  await hub.loadSeries(false, () => { heat.fit(); lower(); });
+  if (heat.untouched) heat.fit();
+  lower();
   // A tab saved from the last visit is already showing: what it covers draws nothing from the start, not from the first tap (the dock only tells of a change).
   // The flow column's lists too: a phone that opens on another tab must not keep one shown behind it until the first tab change.
   candle.setShown(candleShown()); showLiq(); coverPanes(); cvd.viewChanged(); phone.start();
@@ -1114,6 +1118,7 @@ async function main(): Promise<void> {
 }
 
 main().catch(error => {
+  stopStartupWorker();
   console.error(error);
   const message = error instanceof Error ? error.message : String(error);
   const hint = /api\/v2/.test(message) ? t('The server is running an older build without the v2 data plane. Restart it (npm run dev) and reload.')

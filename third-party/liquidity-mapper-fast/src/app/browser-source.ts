@@ -1,4 +1,5 @@
 import { chartHistoryGet } from './coink-history-status.ts';
+import { milestone } from './startup-timing.ts';
 import { ViewportHistory } from './viewport-history.ts';
 import type { VenueStatus } from '../shared/engine.ts';
 import type { FlowFrame, FlowMinutesFrame } from '../shared/flow.ts';
@@ -148,7 +149,9 @@ export class BrowserSource implements DataSource, VenueControl {
    * `historyHours`: how many of the recorded history's latest hours the worker reads on opening, a day by default; `memory`: the device's
    * class, which bounds what it reads of them and of its own recordings (app/history-window.ts), a desktop's by default.
    */
-  constructor(worker: Worker, { persist = true, coin = BTC, tier = 0, historyHours = DAY_HOURS, memory = 'desktop' }: { persist?: boolean; coin?: Coin; tier?: number; historyHours?: number; memory?: MemoryClass } = {}) {
+  constructor(worker: Worker, { persist = true, coin = BTC, tier = 0, historyHours = DAY_HOURS, memory = 'desktop', preferredInstrument }: {
+    persist?: boolean; coin?: Coin; tier?: number; historyHours?: number; memory?: MemoryClass; preferredInstrument?: string;
+  } = {}) {
     this.#coin = coin;
     const history = historyUrl(coin.coin);
     this.viewport = history && historyHours>0 ? ViewportHistory.forCoin(coin.coin) : null;
@@ -171,7 +174,7 @@ export class BrowserSource implements DataSource, VenueControl {
     worker.onmessage = (event: MessageEvent<FeedsOut>) => {
       const message = event.data;
       switch (message.type) {
-        case 'ready': this.#started = true; ready(); break;
+        case 'ready': this.#started = true; milestone('feeds'); ready(); break;
         case 'recordings': this.persisted = message.persisted; this.#openedAt = Date.now(); break;
         case 'history': this.#historyIn = true; this.#hourBooks = message.hourBooks ?? true; this.#archive?.setInfo(message.tiles ?? null); this.#handlers?.onHistory?.(message.columnsEarly === true); break;
         case 'depthFrom': this.#depthFrom = message.first; this.#handlers?.onDepthFrom?.(); break;
@@ -215,7 +218,7 @@ export class BrowserSource implements DataSource, VenueControl {
     };
     // Never replay previously imported hosted snapshots on an exchange-only board.
     const local = new URLSearchParams(location.search).get('history') === 'off' ? '-direct' : '';
-    this.#post({ type: 'init', selected: savedSelection(), known: savedKnown(), persist, coin, tier, database: recordingsName(coin.coin)+local, lock: recorderLockName(coin.coin)+local, history: historyUrl(coin.coin), historyHours, memory });
+    this.#post({ type: 'init', selected: savedSelection(), known: savedKnown(), persist, coin, tier, database: recordingsName(coin.coin)+local, lock: recorderLockName(coin.coin)+local, history: historyUrl(coin.coin), historyHours, memory, preferredInstrument });
     // Recordings still queued are written as the page goes away.
     addEventListener('pagehide', () => this.#post({ type: 'flush' }));
     // The worker has no document: it is told whether the page is shown, so a hidden tab reads no far books (about 220 KB per OKX book every 15 s).
