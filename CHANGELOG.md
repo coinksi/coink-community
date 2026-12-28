@@ -1,5 +1,11 @@
 # CoinK Community
 
+## 1.11.0 · 2026-12-28
+
+- Display the selected market earlier while restoring saved conversations and other panels.
+- Check market observations, units and sources in research responses.
+- Clarify how to request API access from the news panel.
+
 ## 1.10.5 · 2026-12-26
 
 - Fixed cancellation and pagination of shared candle requests. Prefer exchange history before using an optional fallback.
