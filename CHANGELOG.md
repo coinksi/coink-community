@@ -1,5 +1,10 @@
 # CoinK Community
 
+## 1.12.0 · 2026-12-29
+
+- Explore research answers with interactive inputs and local calculations. Saved text answers still open normally.
+- Add an isolated GEX Lab preview with snapshot import, options exposure charts and historical replay.
+
 ## 1.11.0 · 2026-12-28
 
 - Display the selected market earlier while restoring saved conversations and other panels.
