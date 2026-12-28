@@ -1,5 +1,4 @@
-import {blank,type Challenge,type Page} from '../../../../shared/study-inspection.ts';
-import {inspect} from './coink-inspect.ts';
+import type {Challenge,Page} from '../../../../shared/study-inspection.ts';
 import type {StudyData,StudyActivity,StudyBar,StudyBook,StudyInterval,StudyMarket,StudyWindow} from '../../../../shared/market-study.ts';
 import type {TerminalTrade,TerminalLine} from '../../../../shared/terminal-feed.ts';
 import {bucketFlow,lastRecordedMinute} from '../../../../shared/study-window.ts';
@@ -155,9 +154,19 @@ export function studyReader(store:Store,hub:Hub){
     const s=store.state,source=hub.source,task=c.task,id=task.market;
     const allowed=new Set([...marketIds({...s,scope:'all'}),s.marketId]);
     const markets=s.markets.map(m=>({...m,id:m.instrumentId??m.id,kind:m.marketType})).filter(m=>m.id&&allowed.has(m.id)&&m.base===c.base);
-    const market=markets.find(m=>m.id===id);if(!market||s.replay||task.to>c.cut||task.from>=task.to)return blank();
+    const market=markets.find(m=>m.id===id);
+    if(!market||s.replay||task.to>c.cut||task.from>=task.to) {
+      const {blank} = await import('../../../../shared/study-inspection.ts');
+      return blank();
+    }
     const ids=markets.map(m=>m.id!),step=market.tickSize||.01;
-    if(task.tool==='inspect')return inspect(source,c,step,id===s.marketId?icebergs:[],signal);
+    if(task.tool==='inspect'){
+      const selected = s.marketId;
+      const {inspect} = await import('./coink-inspect.ts');
+      signal.throwIfAborted();
+      if (hub.source !== source || store.state.replay || store.state.marketId !== selected) throw Error('changed');
+      return inspect(source,c,step,id===s.marketId?icebergs:[],signal);
+    }
     const levelsOnly=task.tool==='levels';
     const levels=levelsOnly?freeLevels(c.base,ids.includes('hyperliquid:BTC-PERP'),task.to,task.cohort??liveDepthView(s.liqLevels).group):undefined;
     const perps=markets.filter(m=>m.kind==='perpetual').map(m=>m.id!),cut=task.to;

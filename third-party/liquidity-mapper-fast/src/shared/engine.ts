@@ -435,14 +435,28 @@ export class Engine {
   // ---- Venues ---------------------------------------------------------------------------------------------------------------------
 
   /** Make exactly these venues run: start the ones that were off, stop the ones that are no longer wanted. Unknown ids, and markets that do not list the coin, are ignored. */
-  select(ids: readonly string[]): void {
+  select(ids: readonly string[], preferredInstrument?: string): void {
     const wanted = new Set(ids), now = this.#now();
+    // Keep run order stable for aggregation. Start the selected book first
+    // without changing the set of venues or opening duplicate subscriptions.
+    const preferred = preferredInstrument?.split(':')[0];
+    const deferred: Run[] = [];
+    const start = (run: Run): void => {
+      for (const connector of [run.book, ...run.feeds]) {
+        connector.onTrade = this.#trade;
+        connector.onLiquidation = this.#liquidation;
+        connector.onOi = this.#oiReading;
+        connector.start();
+      }
+    };
     for (const venue of this.#venues) {
       const running = this.#runs.get(venue.id);
       if (wanted.has(venue.id) && !running && venue.listed) {
         const made = venue.make(), feeds = [...made.feeds, ...(made.liquidations ?? [])], book = made.book;
-        for (const connector of [book, ...feeds]) { connector.onTrade = this.#trade; connector.onLiquidation = this.#liquidation; connector.onOi = this.#oiReading; connector.start(); }
-        this.#runs.set(venue.id, { venue, book, feeds, trades: made.feeds.length ? made.feeds : [book], startedAt: now, noBookSince: 0, probe: { ok: null, at: 0, pending: false } });
+        const run: Run = { venue, book, feeds, trades: made.feeds.length ? made.feeds : [book], startedAt: now, noBookSince: 0, probe: { ok: null, at: 0, pending: false } };
+        this.#runs.set(venue.id, run);
+        if (preferred && venue.id !== preferred) deferred.push(run);
+        else start(run);
       } else if (!wanted.has(venue.id) && running) {
         for (const connector of [running.book, ...running.feeds]) connector.stop();
         this.#runs.delete(venue.id);
@@ -452,6 +466,7 @@ export class Engine {
         this.#last.delete(id); this.#candles.delete(id);
       }
     }
+    for (const run of deferred) start(run);
     this.#lastStatus = ''; this.#lastTick = '';
   }
   get selected(): string[] { return this.#venues.filter(v => this.#runs.has(v.id)).map(v => v.id); }

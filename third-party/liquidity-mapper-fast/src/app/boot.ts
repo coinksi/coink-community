@@ -6,11 +6,21 @@ import { takeRestore } from './backup.ts';
 import { loadLanguage } from './i18n-load.ts';
 import { lazy } from './lazy.ts';
 import { restoreLongReturn } from './plus/patreon-return.ts';
+import { feedsWorker, stopStartupWorker, warmRaster } from './startup-workers.ts';
+import { loadKernels } from './kernels.ts';
+import { milestone } from './startup-timing.ts';
 
+milestone('boot');
 takeRestore();
 const sourceParams = new URLSearchParams(location.search);
 // A way back from Patreon to the bare path an over-long address fell back to gets that address first, so its `?lang=` counts (patreon-return.ts).
 restoreLongReturn();
+// Overlap compilation with translation and main module loading. main awaits
+// the same kernel promise and reports a failure through the normal fatal UI.
+void loadKernels().then(() => milestone('wasm'), () => {});
+if (sourceParams.get('source') === 'browser') feedsWorker();
+warmRaster();
 await loadLanguage();
+milestone('language');
 // The rest of the page is a file of its own: a page opened before the site was rebuilt asks for one that is gone, and reloads once (see lazy.ts).
-await lazy(() => import('./main.ts'), { reload: true });
+if (!await lazy(() => import('./main.ts'), { reload: true })) stopStartupWorker();
